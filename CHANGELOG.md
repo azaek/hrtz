@@ -7,6 +7,7 @@ Notes for the next version go under `## Unreleased`. Releasing it gives that hea
 ## Unreleased
 
 ### Fixed
+- In Ukrainian, Rapid fire now reads "Автоклік", as in Russian, instead of a word-for-word "Швидкий вогонь". Thanks to @elist-exe for the report.
 - Longer translations are no longer cut off in the sidebar's connection line or under the figures on Your week: they wrap to a second line. Labels on the Buttons page's tiles stay centred when they wrap, and the Z2 and Z2 MAX pictures no longer show a faint square behind them. Thanks to @elist-exe for the reports.
 
 ## 0.7.0 — 2026-12-09
