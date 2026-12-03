@@ -9,6 +9,9 @@ Notes for the next version go under `## Unreleased`. Releasing it gives that hea
 ### New
 - A portable version, for running hrtz without installing it: download hrtz-portable.exe from the release page, put it in a folder of its own and run it. It keeps its settings in an hrtz-data folder beside it, updates itself like the installed version, and doesn't start with Windows unless you turn that on.
 
+### Improved
+- The VXE R1 PRO with a PAW3395 sensor is now tested. A check on a real one passed on its 1K receiver and its cable: its DPI stages, their colour and the DPI light, polling rate, lift-off distance, sensor mode, debounce, motion sync, angle snapping, ripple control, sleep time and the onboard profiles, with each of its six buttons seen. Thanks to @AkshayGunplay for the check.
+
 ## 0.6.0 — 2026-11-20
 
 ### New

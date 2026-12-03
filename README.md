@@ -20,12 +20,13 @@ in place of their own "Mouse Drive Beta" app, and Logitech's PRO X SUPERLIGHT, w
 | Logitech PRO X SUPERLIGHT 2 DEX | Not tested yet |
 | Logitech PRO X SUPERLIGHT 2c | Tested |
 | Logitech G304 / G305 | Tested |
+| VXE R1 PRO (PAW3395) | Tested |
 | VXE R1 (PAW3395) | Tested |
 | VXE R1 PRO MAX (PAW3395) | Tested |
 | VXE R1 PRO (PAW3950 Ultra) | Tested |
 
 <details>
-<summary>ATK, VXE and MAD mice not tested yet (134)</summary>
+<summary>ATK, VXE and MAD mice not tested yet (133)</summary>
 
 | Mouse | Status |
 |---|---|
@@ -147,7 +148,6 @@ in place of their own "Mouse Drive Beta" app, and Logitech's PRO X SUPERLIGHT, w
 | MAD R MAJOR+ | Not tested yet |
 | VXE R1 (PAW3950 Ultra) | Not tested yet |
 | VXE R1 NK | Not tested yet |
-| VXE R1 PRO (PAW3395) | Not tested yet |
 | VXE R1 PRO MAX (PAW3950 Ultra) | Not tested yet |
 | VXE R1 S NK | Not tested yet |
 | VXE R1 Ultra (PAW3395 Ultra) | Not tested yet |
@@ -219,6 +219,7 @@ Thanks to everyone who has tested a mouse:
 - [elist-exe](https://github.com/elist-exe): Zaopin Z2
 - [whyshhnuv](https://github.com/whyshhnuv): Logitech G304
 - [bwyao](https://github.com/bwyao): Logitech PRO X SUPERLIGHT 2c
+- [AkshayGunplay](https://github.com/AkshayGunplay): VXE R1 PRO (PAW3395)
 
 ## What it does
 
