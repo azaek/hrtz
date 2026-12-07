@@ -38,7 +38,10 @@ chrono = { version = "0.4", features = ["serde"] }
 png = "0.17"
 # Without "zip": the updates are plain setup.exe files, and zip only unpacks Tauri v1 bundles.
 tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "system-proxy"] }
-tauri-plugin-process = "2"
+# The experimental channel's list of releases (updates.rs), with the updater's own HTTP and TLS.
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+semver = "1"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = [

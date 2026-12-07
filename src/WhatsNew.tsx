@@ -43,11 +43,18 @@ function Inline({ text }: { text: string }) {
 /** A version hasn't been looked at yet: the What's new button shows a dot. */
 export const whatsNewUnseen = () => !!LATEST && localStorage.getItem(SEEN_KEY) !== LATEST;
 
-/** "0.2.0" is newer than "0.1.3". */
+/** "0.2.0" is newer than "0.1.3"; "0.7.0" than "0.7.0-experimental.2", itself newer than
+ *  "0.7.0-experimental.1". */
 const newer = (a: string, b: string) => {
-  const [x, y] = [a, b].map((v) => v.split(".").map((n) => Number.parseInt(n, 10) || 0));
-  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
-  return false;
+  const parse = (v: string) => {
+    const [core, pre] = v.split("-", 2);
+    const n = core.split(".").map((x) => Number.parseInt(x, 10) || 0);
+    // A stable version comes after its experimental ones.
+    return [n[0] ?? 0, n[1] ?? 0, n[2] ?? 0, pre ? Number(pre.split(".").pop()) || 0 : Infinity];
+  };
+  const [x, y] = [parse(a), parse(b)];
+  const i = x.findIndex((part, i) => part !== y[i]);
+  return i >= 0 && x[i] > y[i];
 };
 
 /** The What's new window: what changed in each version, newest first. Opened by OPEN_WHATS_NEW,

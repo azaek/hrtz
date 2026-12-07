@@ -14,7 +14,9 @@ const fail = (why) => {
 };
 
 const [version = "", sigPath = ""] = process.argv.slice(2);
-if (!/^\d+\.\d+\.\d+$/.test(version) || !sigPath) fail("usage: portable-manifest.mjs <X.Y.Z> <exe.sig>");
+if (!/^\d+\.\d+\.\d+(-experimental\.\d+)?$/.test(version) || !sigPath) {
+  fail("usage: portable-manifest.mjs <X.Y.Z or X.Y.Z-experimental.N> <exe.sig>");
+}
 
 const repo = process.env.GITHUB_REPOSITORY || "azaek/hrtz";
 const notes = execFileSync(process.execPath, [fileURLToPath(new URL("release-notes.mjs", import.meta.url)), version], {

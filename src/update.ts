@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { relaunch } from "@tauri-apps/plugin-process";
-import { check } from "@tauri-apps/plugin-updater";
-import { api, on, type UpdateDownloadEvent } from "./api";
+import { api, on, type Channel, type UpdateDownloadEvent } from "./api";
 import { t } from "./i18n";
-import { toast } from "./store";
+import { toast, useStore } from "./store";
 
 /** Where hrtz lives. */
 export const REPO_URL = "https://github.com/azaek/hrtz";
@@ -25,27 +23,13 @@ type Found = {
 };
 
 /**
- * The installed copy updates through Tauri's updater: the signed NSIS installer from `latest.json`,
- * which exits hrtz, installs and restarts it. The portable copy has its own signed manifest and is
- * replaced in place by hrtz itself (`portable.rs`), which then restarts into the new version.
+ * The newer version on `channel`, checked in Rust (`updates.rs`). The installed copy installs the
+ * signed NSIS installer, which exits hrtz, installs and restarts it; the portable copy is replaced
+ * in place by hrtz itself (`portable.rs`), which then restarts into the new version.
  */
-async function findUpdate(): Promise<Found | null> {
-  if (await api.isPortable()) {
-    const version = await api.portableCheck();
-    return version ? { version, download: api.portableDownload, install: api.portableInstall } : null;
-  }
-  const found = await check();
-  if (!found) return null;
-  return {
-    version: found.version,
-    download: (onEvent) => found.download(onEvent),
-    install: async () => {
-      // On Windows the installer exits hrtz, past Quit's saving.
-      await api.prepareUpdate().catch(() => {});
-      await found.install();
-      await relaunch();
-    },
-  };
+async function findUpdate(channel: Channel): Promise<Found | null> {
+  const version = await api.updateCheck(channel);
+  return version ? { version, download: api.updateDownload, install: api.updateInstall } : null;
 }
 
 /** Checked quietly a little after launch and every 6 hours after; a newer version downloads by itself. */
@@ -67,6 +51,11 @@ export function useUpdate() {
   const update = useRef<Found | null>(null);
   const busy = useRef(false);
   const settle = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // The release channel in Settings, read by each check, the timer's too. Undefined until the
+  // prefs load.
+  const channel = useStore((s) => s.prefs?.channel);
+  const channelNow = useRef<Channel>("stable");
+  channelNow.current = channel ?? "stable";
 
   const run = async (asked: boolean) => {
     // One check at a time, and none once a version is downloading or downloaded.
@@ -75,7 +64,7 @@ export function useUpdate() {
     clearTimeout(settle.current);
     if (asked) setState({ status: "checking" });
     try {
-      const found = await findUpdate();
+      const found = await findUpdate(channelNow.current);
       if (!found) {
         if (asked) say({ status: "current" });
         return;
@@ -119,6 +108,18 @@ export function useUpdate() {
       clearTimeout(settle.current);
     };
   }, []);
+
+  // A release channel picked in Settings applies at once: a version already downloaded is let go
+  // and the new channel is checked. One still downloading is kept. The prefs arriving isn't a pick.
+  const lastChannel = useRef(channel);
+  useEffect(() => {
+    const was = lastChannel.current;
+    lastChannel.current = channel;
+    if (!was || !channel || was === channel || import.meta.env.DEV || busy.current) return;
+    update.current = null;
+    setState({ status: "idle" });
+    void run(false);
+  }, [channel]);
 
   /** Installs the downloaded version and restarts into it. */
   const install = async () => {

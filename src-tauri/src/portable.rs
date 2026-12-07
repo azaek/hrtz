@@ -6,9 +6,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use parking_lot::Mutex;
-use serde::Serialize;
-
 /// Built as the portable copy.
 pub const PORTABLE: bool = cfg!(feature = "portable");
 
@@ -16,7 +13,7 @@ pub const PORTABLE: bool = cfg!(feature = "portable");
 pub const DATA_FOLDER: &str = "hrtz-data";
 
 /// The portable copy's update manifest, on the newest release beside the installer's `latest.json`
-/// (made by `scripts/portable-manifest.mjs`).
+/// (made by `scripts/portable-manifest.mjs`). Stable's: experimental versions are found by `updates`.
 pub const MANIFEST_URL: &str = "https://github.com/azaek/hrtz/releases/latest/download/latest-portable.json";
 
 /// Its entry in the manifest's `platforms`, a name the installer's `latest.json` never has.
@@ -202,28 +199,6 @@ pub fn register_for_notifications(identifier: &str) {
     }
 }
 
-/// A newer portable version: found by `check`, then its verified bytes once downloaded.
-#[derive(Default)]
-pub struct Pending {
-    pub update: Mutex<Option<tauri_plugin_updater::Update>>,
-    pub bytes: Mutex<Option<Vec<u8>>>,
-}
-
-/// The download's progress, shaped as the updater plugin's own events, so the page reads both alike.
-#[derive(Serialize, Clone)]
-#[serde(tag = "event", content = "data")]
-pub enum DownloadEvent {
-    #[serde(rename_all = "camelCase")]
-    Started {
-        content_length: Option<u64>,
-    },
-    #[serde(rename_all = "camelCase")]
-    Progress {
-        chunk_length: usize,
-    },
-    Finished,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,19 +232,5 @@ mod tests {
         assert!(!exe.exists());
         assert!(!beside(&exe, ".new").exists());
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn download_events_read_as_the_plugins() {
-        let json = |e: DownloadEvent| serde_json::to_string(&e).unwrap();
-        assert_eq!(
-            json(DownloadEvent::Started { content_length: Some(9) }),
-            r#"{"event":"Started","data":{"contentLength":9}}"#
-        );
-        assert_eq!(
-            json(DownloadEvent::Progress { chunk_length: 4 }),
-            r#"{"event":"Progress","data":{"chunkLength":4}}"#
-        );
-        assert_eq!(json(DownloadEvent::Finished), r#"{"event":"Finished"}"#);
     }
 }

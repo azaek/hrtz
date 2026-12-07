@@ -3,6 +3,7 @@ import { Body1, Button, Caption1, Dialog, DialogActions, DialogBody, DialogConte
 import {
   Alert20Regular,
   ArrowRotateClockwise20Regular,
+  Beaker20Regular,
   Bug20Regular,
   SearchInfo20Regular,
   DataUsage20Regular,
@@ -13,9 +14,10 @@ import {
   Power20Regular,
   Wifi120Regular,
 } from "@fluentui/react-icons";
+import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
-import { api, message, on, type KnownMouse, type Prefs } from "@/api";
+import { api, message, on, type Channel, type KnownMouse, type Prefs } from "@/api";
 import { Group, SettingCard } from "@/components";
 import { UndoNote } from "@/kit";
 import { Trans } from "react-i18next";
@@ -128,6 +130,7 @@ export function SettingsPanel({ prefs }: { prefs: Prefs }) {
           <Switch checked={prefs.osd} onChange={(_, d) => set({ osd: d.checked })} aria-label={t("DPI and profile pop-up")} />
         </SettingCard>
         <LanguageCard prefs={prefs} set={set} />
+        <ChannelCard prefs={prefs} set={set} />
       </Group>
 
       <Group title={t("Mouse")}>
@@ -272,6 +275,49 @@ export function SettingsPanel({ prefs }: { prefs: Prefs }) {
         </DialogSurface>
       </Dialog>
     </>
+  );
+}
+
+/** Which versions hrtz updates to (`update.ts`, `updates.rs`). Experimental takes experimental
+ *  versions too; nothing goes back to an older version, so an experimental version switched to
+ *  Stable says it stays until a newer stable one is out. */
+function ChannelCard({ prefs, set }: { prefs: Prefs; set: (patch: Partial<Prefs>) => void }) {
+  const [version, setVersion] = useState<string | null>(null);
+  useEffect(() => {
+    getVersion().then(setVersion, () => {});
+  }, []);
+  const channels: { value: Channel; label: string }[] = [
+    { value: "stable", label: t("Stable") },
+    { value: "experimental", label: t("Experimental") },
+  ];
+  const picked = channels.find((c) => c.value === prefs.channel) ?? channels[0];
+  const note = picked.value === "stable" && version?.includes("-") && (
+    <div className="tw pl-9">
+      <Caption1 style={{ color: "var(--colorNeutralForeground3)" }}>{t("hrtz stays on this experimental version until a newer stable version is out.")}</Caption1>
+    </div>
+  );
+  return (
+    <SettingCard
+      stacked={!!note}
+      below={note}
+      icon={<Beaker20Regular />}
+      title={t("Release channel")}
+      description={t("Experimental versions bring new mice and features sooner, before they're fully tested.")}
+    >
+      <Dropdown
+        aria-label={t("Release channel")}
+        style={{ minWidth: 200 }}
+        value={picked.label}
+        selectedOptions={[picked.value]}
+        onOptionSelect={(_, d) => d.optionValue && set({ channel: d.optionValue as Channel })}
+      >
+        {channels.map((c) => (
+          <Option key={c.value} value={c.value} text={c.label}>
+            {c.label}
+          </Option>
+        ))}
+      </Dropdown>
+    </SettingCard>
   );
 }
 

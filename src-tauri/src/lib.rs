@@ -15,6 +15,7 @@ pub mod signalrgb;
 pub mod store;
 pub mod taskbar;
 pub mod tray;
+pub mod updates;
 
 #[cfg(windows)]
 mod capture;
@@ -263,7 +264,6 @@ fn update_ready(app: AppHandle, ctx: State<'_, Arc<Ctx>>, version: String) {
 
 /// Before the updater exits hrtz to install a new version: save what Quit would save. The rest of
 /// Quit (the HUD, the goodbye to the mouse) ends with the process.
-#[tauri::command]
 fn prepare_update() {
     #[cfg(windows)]
     {
@@ -278,31 +278,45 @@ fn is_portable() -> bool {
     portable::PORTABLE
 }
 
-/// The portable copy's update check: its own manifest on the newest release. The newer version,
+/// The update check, on the release channel picked in Settings (`updates.rs`). The newer version,
 /// if there is one.
 #[tauri::command]
-async fn portable_check(app: AppHandle, pending: State<'_, portable::Pending>) -> CmdResult<Option<String>> {
-    use tauri_plugin_updater::UpdaterExt;
-    let url = tauri::Url::parse(&portable::manifest_url()).map_err(|e| e.to_string())?;
-    let updater = app
-        .updater_builder()
-        .endpoints(vec![url])
-        .and_then(|b| b.target(portable::TARGET).build())
-        .map_err(|e| e.to_string())?;
-    let found = updater.check().await.map_err(|e| e.to_string())?;
+async fn update_check(
+    app: AppHandle,
+    ctx: State<'_, Arc<Ctx>>,
+    pending: State<'_, updates::Pending>,
+    channel: updates::Channel,
+) -> CmdResult<Option<String>> {
+    // A version downloaded before is let go (the channel changed), and its item in the tray menu.
+    if ctx.update_ready.lock().take().is_some()
+        && let Some(menu) = ctx.tray_menu.lock().clone()
+        && let Some(item) = menu.get("update")
+    {
+        let _ = menu.remove(&item);
+        if menu
+            .items()
+            .ok()
+            .and_then(|items| items.into_iter().next())
+            .is_some_and(|i| i.as_predefined_menuitem().is_some())
+        {
+            let _ = menu.remove_at(0);
+        }
+    }
+    let found = updates::check(&app, channel).await.map_err(err)?;
     let version = found.as_ref().map(|u| u.version.clone());
     *pending.update.lock() = found;
+    *pending.bytes.lock() = None;
     Ok(version)
 }
 
-/// Downloads the version `portable_check` found, its signature checked against hrtz's key, and
+/// Downloads the version `update_check` found, its signature checked against hrtz's key, and
 /// holds it for the restart.
 #[tauri::command]
-async fn portable_download(
-    pending: State<'_, portable::Pending>,
-    on_event: tauri::ipc::Channel<portable::DownloadEvent>,
+async fn update_download(
+    pending: State<'_, updates::Pending>,
+    on_event: tauri::ipc::Channel<updates::DownloadEvent>,
 ) -> CmdResult<()> {
-    use portable::DownloadEvent;
+    use updates::DownloadEvent;
     let update = pending.update.lock().clone().ok_or("No update to download")?;
     let mut started = false;
     let bytes = update
@@ -324,10 +338,22 @@ async fn portable_download(
     Ok(())
 }
 
-/// Puts the downloaded version in this copy's place and restarts into it, saving what Quit saves.
+/// Installs the downloaded version and restarts into it, saving what Quit saves. The installed copy
+/// runs the installer, which exits hrtz and starts the new version; the portable copy puts the new
+/// exe in its own place.
 #[tauri::command]
-fn portable_install(app: AppHandle, pending: State<'_, portable::Pending>) -> CmdResult<()> {
+fn update_install(app: AppHandle, pending: State<'_, updates::Pending>) -> CmdResult<()> {
     let bytes = pending.bytes.lock().take().ok_or("No update downloaded")?;
+    if !portable::PORTABLE {
+        let update = pending.update.lock().clone().ok_or("No update downloaded")?;
+        prepare_update();
+        if let Err(e) = update.install(&bytes) {
+            *pending.bytes.lock() = Some(bytes);
+            return Err(e.to_string());
+        }
+        // On Windows the installer has exited hrtz by now.
+        app.restart();
+    }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     if let Err(e) = portable::swap_in(&exe, &bytes) {
         *pending.bytes.lock() = Some(bytes);
@@ -1853,7 +1879,6 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         // Updates: a signed manifest on the GitHub release, then a restart into the new version.
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
         .setup(move |app| {
             if let Some(dir) = &portable_web
                 && let Some(main) = app.config().app.windows.iter().find(|w| w.label == "main").cloned()
@@ -1873,7 +1898,7 @@ pub fn run() {
                 portable::remove_old();
                 portable::register_for_notifications(&app.config().identifier);
             }
-            app.manage(portable::Pending::default());
+            app.manage(updates::Pending::default());
             let prefs_path = config_dir.join("prefs.json");
             let notify_handle = handle.clone();
             std::fs::create_dir_all(&data_dir)?;
@@ -2061,11 +2086,10 @@ pub fn run() {
             get_states,
             windows_version,
             update_ready,
-            prepare_update,
             is_portable,
-            portable_check,
-            portable_download,
-            portable_install,
+            update_check,
+            update_download,
+            update_install,
             apply_settings,
             inspect_mice,
             inspect_read,

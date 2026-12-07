@@ -104,6 +104,8 @@ pub struct Prefs {
     pub seen: Vec<String>,
     /// The language picked in Settings ("uk"); `None` follows Windows (the window's `i18n.ts`).
     pub language: Option<String>,
+    /// The release channel: which versions hrtz updates to (`updates`).
+    pub channel: crate::updates::Channel,
 }
 
 /// What hrtz keeps for one mouse: its profiles' names and what they held, the apps that switch
@@ -445,6 +447,7 @@ impl Default for Prefs {
             signalrgb: false,
             seen: Vec::new(),
             language: None,
+            channel: crate::updates::Channel::Stable,
         }
     }
 }

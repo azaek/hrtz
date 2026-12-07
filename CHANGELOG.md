@@ -4,6 +4,11 @@ Newest first. Each version lists what's **New**, **Improved** and **Fixed**. The
 
 Notes for the next version go under `## Unreleased`. Releasing it gives that heading the version and the day's date: `## 0.2.0 — 2026-11-02`.
 
+## Unreleased
+
+### New
+- A release channel in Settings. Pick Experimental to get new mice and features sooner, before they're fully tested. Stable stays the default, and switching back keeps an experimental version until a newer stable one is out.
+
 ## 0.6.1 — 2026-12-05
 
 ### New

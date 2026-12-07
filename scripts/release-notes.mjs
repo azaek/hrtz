@@ -11,7 +11,7 @@ const fail = (why) => {
 };
 
 const version = (process.argv[2] ?? "").replace(/^v/, "");
-if (!/^\d+\.\d+\.\d+$/.test(version)) fail("usage: release-notes.mjs <X.Y.Z>");
+if (!/^\d+\.\d+\.\d+(-experimental\.\d+)?$/.test(version)) fail("usage: release-notes.mjs <X.Y.Z or X.Y.Z-experimental.N>");
 
 // Read as the app reads it (src/changelog.ts): `## version — date`, `### Section`, `- item`, and an
 // indented line continuing the item above.
@@ -30,5 +30,8 @@ for (const line of lines.slice(at + 1)) {
   else if (/^[-*]\s+/.test(line)) out.push(line.replace(/^\*\s+/, "- "));
   else if (/^\s{2,}\S/.test(line) && out.length) out[out.length - 1] += ` ${line.trim()}`;
 }
-const body = out.join("\n").trim();
-process.stdout.write((body || `hrtz ${version}.`) + "\n");
+const body = out.join("\n").trim() || `hrtz ${version}.`;
+// An experimental version's notes say first what it is, for someone who lands on its release page.
+const experimental =
+  "An experimental version, with new mice and features before they're fully tested. hrtz updates to these when Settings → Release channel is set to Experimental.";
+process.stdout.write((version.includes("-") ? `${experimental}\n\n${body}` : body) + "\n");
