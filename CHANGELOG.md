@@ -4,7 +4,7 @@ Newest first. Each version lists what's **New**, **Improved** and **Fixed**. The
 
 Notes for the next version go under `## Unreleased`. Releasing it gives that heading the version and the day's date: `## 0.2.0 — 2026-11-02`.
 
-## Unreleased
+## 0.6.3 — 2026-12-07
 
 ### Fixed
 - hrtz no longer uses CPU all the time in the background. The part that reads mouse movement for the week in review and the click log never went back to sleep, which showed as 2–3% CPU even with nothing happening.
