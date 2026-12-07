@@ -38,9 +38,9 @@ use windows::Win32::UI::Input::{
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    ClipCursor, CreateWindowExW, DispatchMessageW, GetClipCursor, GetCursorPos, HWND_MESSAGE, MSG, MWMO_INPUTAVAILABLE,
-    MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, PostMessageW, QS_POSTMESSAGE, QS_RAWINPUT, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_APP, WM_INPUT,
+    ClipCursor, CreateWindowExW, DispatchMessageW, GetClipCursor, GetCursorPos, GetQueueStatus, HWND_MESSAGE, MSG,
+    MSG_WAIT_FOR_MULTIPLE_OBJECTS_EX_FLAGS, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, PostMessageW,
+    QS_POSTMESSAGE, QS_RAWINPUT, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_INPUT,
 };
 use windows::core::{PCWSTR, w};
 
@@ -397,6 +397,12 @@ fn reader() {
         let mut buf = vec![0u64; 64 * std::mem::size_of::<RAWINPUT>() / 8];
         let mut msg = MSG::default();
         loop {
+            // What's queued now counts as seen, so the wait below sleeps until something new comes
+            // (as SDL's raw input thread does). Waiting for input that's merely there
+            // (MWMO_INPUTAVAILABLE) never slept again once raw input had been read in batches: the
+            // wait returned at once, about 40,000 times a second, and hrtz took half a core idle.
+            // Whatever arrives from here on is read below, or wakes the wait.
+            GetQueueStatus(QS_RAWINPUT | QS_POSTMESSAGE);
             // Everything but raw input: raw input stays queued for the batch read.
             while PeekMessageW(&mut msg, None, 0, WM_INPUT - 1, PM_REMOVE).as_bool()
                 || PeekMessageW(&mut msg, None, WM_INPUT + 1, 0xFFFF, PM_REMOVE).as_bool()
@@ -432,8 +438,12 @@ fn reader() {
                 }
                 _ => {}
             }
-            // Wakes for raw input already waiting too, so none sits unread.
-            MsgWaitForMultipleObjectsEx(None, 50, QS_RAWINPUT | QS_POSTMESSAGE, MWMO_INPUTAVAILABLE);
+            MsgWaitForMultipleObjectsEx(
+                None,
+                50,
+                QS_RAWINPUT | QS_POSTMESSAGE,
+                MSG_WAIT_FOR_MULTIPLE_OBJECTS_EX_FLAGS(0),
+            );
         }
     }
 }
