@@ -7,7 +7,7 @@ Notes for the next version go under `## Unreleased`. Releasing it gives that hea
 ## Unreleased
 
 ### Improved
-- The ATK X1 V2 Ultimate is now tested. A check on a real one passed on its 8K receiver: its DPI stages, their colour and the DPI light, polling rate, lift-off distance, sensor mode, sensor angle, debounce, motion sync, angle snapping, ripple control and the onboard profiles, with each of its five buttons seen.
+- The ATK X1 V2 Ultimate is now tested, and shows ATK's own picture of it. A check on a real one passed on its 8K receiver: its DPI stages, their colour and the DPI light, polling rate, lift-off distance, sensor mode, sensor angle, debounce, motion sync, angle snapping, ripple control and the onboard profiles, with each of its five buttons seen.
 - ATK's second-generation X1, F1, U2 and Z1 mice now show the names they're sold under, such as X1 V2 Ultimate, where hrtz said X1 Ultimate 2.0.
 
 ## 0.6.3 — 2026-12-07
