@@ -68,6 +68,10 @@ windows = { version = "0.61", features = [
   "Win32_Devices_DeviceAndDriverInstallation",
   "Win32_Devices_Properties",
 ] }
+# The web views' memory while nobody sees them (`web_memory` in lib.rs): WebView2's own interfaces,
+# the versions wry uses.
+webview2-com = "0.39"
+windows-core = "0.62"
 
 # See https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

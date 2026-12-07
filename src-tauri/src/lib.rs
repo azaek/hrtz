@@ -1519,6 +1519,7 @@ fn show_osd(app: &AppHandle, ctx: &Ctx, e: &DeviceEvent, prefs: &Prefs, mouse: &
         let y = m.position().y as f64 + mh - (OSD_H + 120.0) * scale;
         let _ = osd.set_position(PhysicalPosition::new(x as i32, y as i32));
     }
+    web_memory(&osd, false);
     let _ = osd.emit_to("osd", "osd", payload);
     #[cfg(windows)]
     if let Ok(h) = osd.hwnd() {
@@ -1541,6 +1542,7 @@ fn show_osd(app: &AppHandle, ctx: &Ctx, e: &DeviceEvent, prefs: &Prefs, mouse: &
             }
             #[cfg(not(windows))]
             let _ = w.hide();
+            web_memory(&w, true);
         }
     });
 }
@@ -1736,8 +1738,38 @@ fn fit_to_screen(win: &tauri::WebviewWindow) {
     }
 }
 
+/// WebView2's start-up arguments, the same for every web view, as WebView2 requires: wry's own
+/// (no mini menu, no SmartScreen), and one renderer process for the pages of one site, so the main
+/// window and the pop-up share theirs. The main window takes them from `tauri.conf.json`.
+const WEB_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --process-per-site";
+
+/// How much memory a window's page keeps: as little as it can while nobody sees it (hidden to the
+/// tray, minimised, or the pop-up between changes), its usual amount while it's on screen.
+fn web_memory(window: &tauri::WebviewWindow, low: bool) {
+    #[cfg(windows)]
+    let _ = window.with_webview(move |w| {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL, ICoreWebView2_19,
+        };
+        use windows_core::Interface;
+        let level = if low {
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+        } else {
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+        };
+        unsafe {
+            if let Ok(page) = w.controller().CoreWebView2().and_then(|p| p.cast::<ICoreWebView2_19>()) {
+                let _ = page.SetMemoryUsageTargetLevel(level);
+            }
+        }
+    });
+    #[cfg(not(windows))]
+    let _ = (window, low);
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
+        web_memory(&w, false);
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
@@ -2016,7 +2048,9 @@ pub fn run() {
             if let Some(dir) = &portable_web {
                 osd = osd.data_directory(dir.clone());
             }
-            osd.title("hrtz OSD")
+            let osd = osd
+                .additional_browser_args(WEB_ARGS)
+                .title("hrtz OSD")
                 .inner_size(OSD_W, OSD_H)
                 .decorations(false)
                 .transparent(true)
@@ -2026,8 +2060,9 @@ pub fn run() {
                 .resizable(false)
                 .focused(false)
                 .visible(false)
-                .build()?
-                .set_ignore_cursor_events(true)?;
+                .build()?;
+            osd.set_ignore_cursor_events(true)?;
+            web_memory(&osd, true);
 
             if let Some(main) = app.get_webview_window("main") {
                 fit_to_screen(&main);
@@ -2050,6 +2085,9 @@ pub fn run() {
 
             if !std::env::args().any(|a| a == "--minimized") {
                 show_main(&handle);
+            } else if let Some(main) = app.get_webview_window("main") {
+                // Started with Windows, into the tray.
+                web_memory(&main, true);
             }
             Ok(())
         })
@@ -2060,11 +2098,13 @@ pub fn run() {
                 && let Ok(h) = window.hwnd()
             {
                 win::strip_webview_scroll_styles(h.0 as isize);
+                let up = win::window_up(h.0 as isize);
+                if let Some(main) = window.app_handle().get_webview_window("main") {
+                    web_memory(&main, !up);
+                }
                 // Minimised: the HUD page's preview ends, as it does when the
                 // page hears it went. WebView2 doesn't always tell the page.
-                if !win::window_up(h.0 as isize)
-                    && let Some(ctx) = window.app_handle().try_state::<Arc<Ctx>>()
-                {
+                if !up && let Some(ctx) = window.app_handle().try_state::<Arc<Ctx>>() {
                     ctx.hud.test(false);
                 }
             }
@@ -2073,6 +2113,9 @@ pub fn run() {
             {
                 api.prevent_close();
                 let _ = window.hide();
+                if let Some(main) = window.app_handle().get_webview_window("main") {
+                    web_memory(&main, true);
+                }
                 #[cfg(windows)]
                 meter::set_running(false, None);
                 // Hidden to the tray, so nobody's looking at the HUD page's test.
@@ -2192,6 +2235,18 @@ mod readme {
         let start = readme[start..].find('\n').map(|i| start + i + 1).unwrap();
         let end = readme.find("<!-- supported:end -->").expect("and ends with one");
         assert_eq!(&readme[start..end], want, "the README's list of mice (between its markers) should read as above");
+    }
+}
+
+#[cfg(test)]
+mod web_args {
+    /// WebView2 won't start a second web view whose arguments differ from the first's: the main
+    /// window's, from the config, are the pop-up's.
+    #[test]
+    fn every_web_view_starts_with_the_same_arguments() {
+        let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let main = config["app"]["windows"].as_array().unwrap().iter().find(|w| w["label"] == "main").unwrap();
+        assert_eq!(main["additionalBrowserArgs"], super::WEB_ARGS);
     }
 }
 

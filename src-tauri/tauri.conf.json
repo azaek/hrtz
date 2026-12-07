@@ -23,6 +23,7 @@
         "visible": false,
         "center": true,
         "transparent": true,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --process-per-site",
         "windowEffects": {
           "effects": [
             "mica"
