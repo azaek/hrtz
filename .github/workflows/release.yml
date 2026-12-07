@@ -1,9 +1,14 @@
 name: Release
 
-# Tag-driven, after HEAD's release.yml, for Windows and one (stable) channel. A release is cut by
-# pushing its tag:
+# Tag-driven, after HEAD's release.yml, for Windows. A release is cut by pushing its tag:
 #
 #   git tag v0.2.0 && git push origin v0.2.0
+#
+# An experimental version (Settings, Release channel) is tagged vX.Y.Z-experimental.N, for the
+# version it leads up to: v0.7.0-experimental.1. It's built the same way into a draft pre-release,
+# which GitHub's "latest" never names, so only copies on the Experimental channel take it once it's
+# published (src-tauri/src/updates.rs). Its stamped files aren't committed: its notes stay under
+# "Unreleased" for the stable release.
 #
 # The tag runs:
 #   1. gate: the type-check, rustfmt, clippy and the Rust tests. A red tree never builds.
@@ -22,7 +27,7 @@ name: Release
 # alone, so a PR shows whether it passes before it's merged. A fork's PR runs it with a read-only
 # token and no secrets, once the maintainer approves the run.
 #
-# Security, as in HEAD's: the tag's version is checked against a strict X.Y.Z pattern first, then
+# Security, as in HEAD's: the tag's version is checked against a strict pattern first, then
 # reaches later steps only as an environment variable, never templated into a run: block, so a
 # crafted tag can't run shell with the signing key in scope.
 on:
@@ -105,14 +110,19 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME}"     # a default env var, not a workflow expression
           version="${tag#v}"
-          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::Tag '$tag' is not a release version (expected vX.Y.Z)"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-experimental\.[0-9]+)?$'; then
+            echo "::error::Tag '$tag' is not a release version (expected vX.Y.Z or vX.Y.Z-experimental.N)"
             exit 1
           fi
+          case "$version" in
+            *-experimental.*) experimental=true ;;
+            *)                experimental=false ;;
+          esac
           date="$(TZ="$RELEASE_TZ" date +%F)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "date=$date" >> "$GITHUB_OUTPUT"
-          echo "Releasing hrtz $version, dated $date"
+          echo "experimental=$experimental" >> "$GITHUB_OUTPUT"
+          echo "Releasing hrtz $version, dated $date (experimental: $experimental)"
 
       # The changelog's "Unreleased" heading takes the version and the date, and the version goes
       # into the app, so the build is that version and its What's new is dated.
@@ -151,7 +161,8 @@ jobs:
           releaseName: "hrtz ${{ github.ref_name }}"
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: true
-          prerelease: false
+          # An experimental version: a pre-release, which GitHub's "latest" never names.
+          prerelease: ${{ steps.meta.outputs.experimental }}
           # The signed updater artifacts are made only here, so a clone builds without the key.
           args: --config src-tauri/tauri.release.conf.json
 
@@ -177,8 +188,10 @@ jobs:
 
       # The stamped files go to main, so the repo keeps the release's date and version. Only after
       # a good build: a failed one leaves main as it was. If main moved after the tag, the commit
-      # goes on top of it; tag the tip of main so new notes don't land in a released version.
+      # goes on top of it; tag the tip of main so new notes don't land in a released version. An
+      # experimental version isn't committed: its notes stay under "Unreleased".
       - name: Commit the release to main
+        if: steps.meta.outputs.experimental != 'true'
         shell: bash
         env:
           VERSION: ${{ steps.meta.outputs.version }}

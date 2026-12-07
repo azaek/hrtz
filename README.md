@@ -206,6 +206,9 @@ hrtz is in beta. If you have one of the mice above, these help most:
   - A Zaopin model hrtz doesn't know yet (its badge says **Not supported yet**) is read, measured
     and asked about the same way.
   - Any other mouse is only asked what it tells Windows, and the report says so.
+- **Experimental versions:** set Settings → **Release channel** to Experimental to get new mice and
+  features sooner, before they're fully tested. Set it back to Stable at any time: hrtz keeps the
+  experimental version until a newer stable one is out.
 - **Something wrong:** Settings → **Report a problem** opens an issue with your hrtz version, mouse,
   firmware and Windows filled in.
 - **Questions and ideas:** [Discussions](https://github.com/azaek/hrtz/discussions).

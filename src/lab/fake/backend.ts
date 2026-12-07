@@ -33,7 +33,7 @@ const miceJson = DATA["../data/mice.json"] as KnownMouse[] | undefined;
 
 export type Backup = BackupMeta & { settings: Settings };
 
-/** The stand-in update's state, from the page's `?update=` (see "plugin:updater|check"). */
+/** The stand-in update's state, from the page's `?update=` (see "update_check"). */
 const UPDATE = new URLSearchParams(location.search).get("update");
 
 const clone = <T>(x: T): T => structuredClone(x);
@@ -130,7 +130,7 @@ export const real = {
   prefs: (() => {
     const prefs = prefsJson as unknown as Prefs;
     // A dump from before the click log (2026-10-17) counts, as the app does unless told not to.
-    return { ...prefs, clickHistory: prefs.clickHistory ?? true, activity: prefs.activity ?? true };
+    return { ...prefs, clickHistory: prefs.clickHistory ?? true, activity: prefs.activity ?? true, channel: prefs.channel ?? "stable" };
   })(),
   /** This PC's Zaopin as hrtz knows it, its snapshots' actions with `kind` first. */
   mice: (() => {
@@ -1307,10 +1307,10 @@ async function handle(cmd: string, args: Record<string, unknown>): Promise<unkno
     case "plugin:dialog|open":
       return "C:\\Users\\you\\Downloads\\mouse-backup.json";
     // A newer version, for the sidebar's update states: ?update=downloading (slow) or ?update=ready
-    // (at once). Without the parameter there's none.
-    case "plugin:updater|check":
-      return UPDATE ? { rid: 1, currentVersion: "0.1.0", version: "0.2.0", body: "", rawJson: {} } : null;
-    case "plugin:updater|download": {
+    // (at once), on either channel. Without the parameter there's none.
+    case "update_check":
+      return UPDATE ? (args.channel === "experimental" ? "0.3.0-experimental.1" : "0.2.0") : null;
+    case "update_download": {
       const send = (args.onEvent as { onmessage?: (e: unknown) => void } | undefined)?.onmessage;
       const total = 9_800_000;
       const steps = UPDATE === "ready" ? 1 : 40;
@@ -1320,20 +1320,14 @@ async function handle(cmd: string, args: Record<string, unknown>): Promise<unkno
         send?.({ event: "Progress", data: { chunkLength: total / steps } });
       }
       send?.({ event: "Finished" });
-      return 2;
-    }
-    case "plugin:updater|install":
-    case "plugin:resources|close":
-    case "update_ready":
-    case "prepare_update":
       return null;
-    // `&portable` shows the portable copy (its updates aren't played here).
+    }
+    case "update_install":
+    case "update_ready":
+      return null;
+    // `&portable` shows the portable copy.
     case "is_portable":
       return new URLSearchParams(location.search).has("portable");
-    case "portable_check":
-    case "portable_download":
-    case "portable_install":
-      return null;
   }
   if (cmd.startsWith("plugin:window|") || cmd.startsWith("plugin:webview|") || cmd.startsWith("plugin:autostart|")) return false;
   console.warn("lab backend: no answer for", cmd, args);
