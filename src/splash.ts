@@ -2,8 +2,8 @@
 // you, blurring as it fades, and as it's nearly gone the app fades in. Picked in the splash lab
 // (DECISIONS.md, 2026-12-08).
 
-/** The least time it's up, from the page's start, so the emblem has come together first. */
-const MIN_MS = 360;
+/** The least time it's up, so you see it whole: its 260 ms entrance (splash.css), then a moment. */
+const HOLD_MS = 700;
 const EXIT_MS = 400;
 /** The emblem's scale and blur as it's gone. */
 const ZOOM = 1.8;
@@ -21,7 +21,10 @@ export async function hideSplash() {
   const splash = document.getElementById("splash");
   if (!splash || going) return;
   going = true;
-  const wait = MIN_MS - performance.now();
+  const stage = splash.querySelector<HTMLElement>(".stage");
+  // Timed from when it started moving, not from the page's start: the first frames can come late.
+  const started = stage?.getAnimations()[0]?.startTime;
+  const wait = (typeof started === "number" ? started : 0) + HOLD_MS - performance.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   const html = document.documentElement;
   // It gave way by itself already (splash.css, after 8 s): the app is showing.
@@ -32,7 +35,6 @@ export async function hideSplash() {
   }
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const mark = splash.querySelector<HTMLElement>(".mark");
-  const stage = splash.querySelector<HTMLElement>(".stage");
   // The breathing stops where it is, and the zoom starts from there.
   if (stage) {
     try {
