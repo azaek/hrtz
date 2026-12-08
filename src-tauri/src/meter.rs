@@ -256,9 +256,9 @@ static LIFT_OFF_HIGH: AtomicBool = AtomicBool::new(false);
 /// The game in focus, if it's one the pad map records in.
 static APP: Mutex<Option<AppTag>> = Mutex::new(None);
 
-/// Start reading raw input and the 100 ms sampler. Must run on the main window's thread.
-/// `pad_file` keeps pad data across restarts.
-pub fn attach(hwnd: isize, pad_file: PathBuf, emit: impl Fn(MeterSample) + Send + 'static) {
+/// Start reading raw input and the 100 ms sampler, with or without the main window. Must run on
+/// the main thread. `pad_file` keeps pad data across restarts.
+pub fn attach(pad_file: PathBuf, emit: impl Fn(MeterSample) + Send + 'static) {
     let _ = EPOCH.set(Instant::now());
     let _ = COUNTS.set(Mutex::new(Counts::new(HashMap::new())));
     let mut tracker = Tracker::new(PadData::load(&pad_file));
@@ -274,12 +274,9 @@ pub fn attach(hwnd: isize, pad_file: PathBuf, emit: impl Fn(MeterSample) + Send 
     let _ = ACTIVITY_LOG.set(Mutex::new(activity));
     let _ = ACTIVITY_PATH.set(activity_file);
     let _ = PAD_PATH.set(pad_file);
-    MAIN_HWND.store(hwnd, Ordering::SeqCst);
     if std::env::var("HRTZ_RAW_INPUT").is_ok_and(|v| v.eq_ignore_ascii_case("window")) {
+        // Read on each main window as it's made (`set_main`).
         ON_MAIN.store(true, Ordering::SeqCst);
-        unsafe {
-            let _ = SetWindowSubclass(HWND(hwnd as *mut _), Some(subclass), 0x5A0F, 0);
-        }
     } else {
         thread::Builder::new().name("hrtz-input".into()).spawn(reader).expect("spawn input thread");
     }
@@ -648,6 +645,19 @@ pub fn set_mice(mice: Vec<(String, String)>) {
     drop(known);
     if let Some(c) = COUNTS.get() {
         c.lock().devices.clear();
+    }
+}
+
+/// The main window, made when it's opened, or 0 once it's closed: the tests count only while it's
+/// in front. With `HRTZ_RAW_INPUT=window`, raw input moves to each new one. Must run on the main
+/// thread.
+pub fn set_main(hwnd: isize) {
+    MAIN_HWND.store(hwnd, Ordering::SeqCst);
+    if hwnd != 0 && ON_MAIN.load(Ordering::SeqCst) {
+        unsafe {
+            let _ = SetWindowSubclass(HWND(hwnd as *mut _), Some(subclass), 0x5A0F, 0);
+        }
+        register_on(hwnd);
     }
 }
 

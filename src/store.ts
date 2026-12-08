@@ -225,9 +225,7 @@ export async function init() {
       reshow();
     }),
     // A mouse never met, plugged in while hrtz runs: the onboarding's second half.
-    on.mouseNew((key) => {
-      if (!state.flow && state.prefs?.welcomed) startFlow("add", "found", key);
-    }),
+    on.mouseNew(() => void newMouse()),
     on.status((status) => {
       set({ status });
       reshow();
@@ -238,8 +236,17 @@ export async function init() {
   set({ prefs, status, mice, supported });
   states.forEach(setDevice);
   reshow();
-  // First run: the onboarding, as a full page.
+  // First run: the onboarding, as a full page. Otherwise a mouse met while the window was closed.
   if (!prefs.welcomed) startFlow("first");
+  else void newMouse();
+}
+
+/** The onboarding's second half for a mouse hrtz just met, kept by Rust until the page takes it
+ *  (one met with no window open waits for the next open). Taken even when it can't start, as the
+ *  first run's onboarding or a flow already open covers it. */
+async function newMouse() {
+  const key = await api.takeNewMouse().catch(() => null);
+  if (key && !state.flow && state.prefs?.welcomed) startFlow("add", "found", key);
 }
 
 /** Optimistically apply `next`, roll back and explain on failure. */

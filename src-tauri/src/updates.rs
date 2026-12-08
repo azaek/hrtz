@@ -10,13 +10,18 @@
 //! Neither goes back to an older version: a copy on an experimental version that's switched to
 //! Stable keeps it until a newer stable version is out (`0.7.0` is newer than `0.7.0-experimental.2`).
 //! Either way the update is checked against hrtz's signing key before it's used.
+//!
+//! `Updates` runs it with or without the window: checked a little after hrtz starts and every 6
+//! hours after, a newer version downloaded in the background and held for the restart. The sidebar
+//! shows its state (`update-state`), and so does the tray once a version is ready.
 
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Url};
+use tauri::{AppHandle, Emitter, Manager, Url};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::portable;
@@ -110,26 +115,170 @@ pub async fn check(app: &AppHandle, channel: Channel) -> Result<Option<Update>> 
     Ok(builder.build()?.check().await?)
 }
 
-/// A newer version: found by `check`, then its verified bytes once downloaded.
-#[derive(Default)]
-pub struct Pending {
-    pub update: Mutex<Option<Update>>,
-    pub bytes: Mutex<Option<Vec<u8>>>,
+/// The first check, after hrtz starts, and the time between checks after.
+pub const FIRST: Duration = Duration::from_secs(5);
+pub const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+/// How long "Up to date" or "Couldn't check" stays after a check someone asked for.
+const SAY: Duration = Duration::from_secs(4);
+/// The download's progress goes out at most this often.
+const PROGRESS_EVERY: Duration = Duration::from_millis(100);
+
+/// What the sidebar shows of updates.
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+#[serde(tag = "status", rename_all = "lowercase")]
+pub enum UpdateState {
+    #[default]
+    Idle,
+    Checking,
+    Current,
+    Failed {
+        reason: String,
+    },
+    /// `total` is None until the size is known.
+    Downloading {
+        version: String,
+        received: u64,
+        total: Option<u64>,
+    },
+    /// Downloaded, waiting for the restart that installs it.
+    Ready {
+        version: String,
+    },
+    Installing {
+        version: String,
+    },
 }
 
-/// The download's progress, shaped as the updater plugin's own events.
-#[derive(Serialize, Clone)]
-#[serde(tag = "event", content = "data")]
-pub enum DownloadEvent {
-    #[serde(rename_all = "camelCase")]
-    Started {
-        content_length: Option<u64>,
-    },
-    #[serde(rename_all = "camelCase")]
-    Progress {
-        chunk_length: usize,
-    },
-    Finished,
+/// The newer version hrtz found, its verified bytes once downloaded, and what the sidebar shows.
+#[derive(Default)]
+pub struct Updates {
+    state: Mutex<UpdateState>,
+    update: Mutex<Option<Update>>,
+    bytes: Mutex<Option<Vec<u8>>>,
+    /// A check or a download is under way.
+    busy: AtomicBool,
+    /// Counts the states set, so "Up to date" going back to idle never undoes a newer one.
+    said: AtomicU64,
+}
+
+impl Updates {
+    pub fn state(&self) -> UpdateState {
+        self.state.lock().clone()
+    }
+
+    fn set(&self, app: &AppHandle, s: UpdateState) {
+        self.said.fetch_add(1, Ordering::SeqCst);
+        *self.state.lock() = s.clone();
+        let _ = app.emit("update-state", s);
+    }
+
+    /// Shows a result for a few seconds, then the sidebar's button goes back to "Check for updates".
+    fn say(&self, app: &AppHandle, s: UpdateState) {
+        self.set(app, s);
+        let said = self.said.load(Ordering::SeqCst);
+        let app = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(SAY);
+            let updates = app.state::<Updates>();
+            if updates.said.load(Ordering::SeqCst) == said {
+                updates.set(&app, UpdateState::Idle);
+            }
+        });
+    }
+
+    /// Checks `channel` and downloads a newer version. `asked`: someone pressed Check for updates,
+    /// so the result shows, a failure too; a check nobody asked for stays quiet. The version, once
+    /// it's downloaded.
+    pub async fn run(&self, app: &AppHandle, channel: Channel, asked: bool) -> Option<String> {
+        // One at a time, and none once a version is found.
+        if self.busy.swap(true, Ordering::SeqCst) {
+            return None;
+        }
+        let ready = if self.update.lock().is_some() { None } else { self.find(app, channel, asked).await };
+        self.busy.store(false, Ordering::SeqCst);
+        ready
+    }
+
+    async fn find(&self, app: &AppHandle, channel: Channel, asked: bool) -> Option<String> {
+        if asked {
+            self.set(app, UpdateState::Checking);
+        }
+        let update = match check(app, channel).await {
+            Ok(Some(update)) => update,
+            Ok(None) => {
+                if asked {
+                    self.say(app, UpdateState::Current);
+                }
+                return None;
+            }
+            Err(e) => {
+                self.failed(app, asked, format!("{e:#}"));
+                return None;
+            }
+        };
+        let version = update.version.clone();
+        *self.update.lock() = Some(update.clone());
+        self.set(app, UpdateState::Downloading { version: version.clone(), received: 0, total: None });
+        let (mut received, mut last) = (0u64, Instant::now());
+        let bytes = update
+            .download(
+                |chunk, total| {
+                    received += chunk as u64;
+                    if last.elapsed() >= PROGRESS_EVERY {
+                        last = Instant::now();
+                        self.set(app, UpdateState::Downloading { version: version.clone(), received, total });
+                    }
+                },
+                || {},
+            )
+            .await;
+        match bytes {
+            Ok(bytes) => {
+                *self.bytes.lock() = Some(bytes);
+                self.set(app, UpdateState::Ready { version: version.clone() });
+                Some(version)
+            }
+            Err(e) => {
+                *self.update.lock() = None;
+                self.failed(app, asked, e.to_string());
+                None
+            }
+        }
+    }
+
+    fn failed(&self, app: &AppHandle, asked: bool, reason: String) {
+        if asked {
+            self.say(app, UpdateState::Failed { reason });
+        } else {
+            self.set(app, UpdateState::Idle);
+        }
+    }
+
+    /// Lets go of a version found on the other channel, after the channel changed. False while one
+    /// is being checked or downloaded, which is kept.
+    pub fn let_go(&self, app: &AppHandle) -> bool {
+        if self.busy.load(Ordering::SeqCst) {
+            return false;
+        }
+        *self.update.lock() = None;
+        *self.bytes.lock() = None;
+        self.set(app, UpdateState::Idle);
+        true
+    }
+
+    /// The downloaded version, taken to install it; `put_back` after a failure keeps it for
+    /// another try.
+    pub fn take(&self, app: &AppHandle) -> Option<(Update, Vec<u8>)> {
+        let update = self.update.lock().clone()?;
+        let bytes = self.bytes.lock().take()?;
+        self.set(app, UpdateState::Installing { version: update.version.clone() });
+        Some((update, bytes))
+    }
+
+    pub fn put_back(&self, app: &AppHandle, update: &Update, bytes: Vec<u8>) {
+        *self.bytes.lock() = Some(bytes);
+        self.set(app, UpdateState::Ready { version: update.version.clone() });
+    }
 }
 
 #[cfg(test)]
@@ -210,16 +359,14 @@ mod tests {
     }
 
     #[test]
-    fn download_events_read_as_the_plugins() {
-        let json = |e: DownloadEvent| serde_json::to_string(&e).unwrap();
+    fn the_state_reads_as_the_sidebars() {
+        let json = |s: UpdateState| serde_json::to_string(&s).unwrap();
+        assert_eq!(json(UpdateState::Idle), r#"{"status":"idle"}"#);
+        assert_eq!(json(UpdateState::Failed { reason: "offline".into() }), r#"{"status":"failed","reason":"offline"}"#);
         assert_eq!(
-            json(DownloadEvent::Started { content_length: Some(9) }),
-            r#"{"event":"Started","data":{"contentLength":9}}"#
+            json(UpdateState::Downloading { version: "0.7.0".into(), received: 4, total: None }),
+            r#"{"status":"downloading","version":"0.7.0","received":4,"total":null}"#
         );
-        assert_eq!(
-            json(DownloadEvent::Progress { chunk_length: 4 }),
-            r#"{"event":"Progress","data":{"chunkLength":4}}"#
-        );
-        assert_eq!(json(DownloadEvent::Finished), r#"{"event":"Finished"}"#);
+        assert_eq!(json(UpdateState::Ready { version: "0.7.0".into() }), r#"{"status":"ready","version":"0.7.0"}"#);
     }
 }

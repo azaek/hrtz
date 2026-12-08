@@ -90,6 +90,9 @@ struct Ctx {
     tray_menu: Mutex<Option<Menu<tauri::Wry>>>,
     /// The update already announced this run, so the notification comes once.
     update_ready: Mutex<Option<String>>,
+    /// A mouse met for the first time, kept until the page takes it: it starts the onboarding's
+    /// second half, on the next open when no window was open.
+    new_mouse: Mutex<Option<String>>,
     /// Profile switches to make, for `profile_switcher`: per mouse, the newest one wins.
     profiles: std::sync::mpsc::Sender<(String, u8)>,
     /// When the pop-up last said a profile, so the DPI and polling rate that came with it don't
@@ -178,7 +181,8 @@ fn meet(app: &AppHandle, ctx: &Ctx, s: &DeviceState) {
             // A mouse never met opens the onboarding's second half; the Zaopin taking over what
             // was kept before several mice isn't new to anyone.
             if ctx.known.write().meet(key, s.model.as_deref().unwrap_or_default(), now) == Met::New {
-                let _ = app.emit("mouse-new", key.clone());
+                *ctx.new_mouse.lock() = Some(key.clone());
+                let _ = app.emit("mouse-new", ());
             }
         } else {
             connected.remove(key);
@@ -234,30 +238,58 @@ fn windows_version() -> String {
 
 /// A downloaded update waits for a restart. Say so once, in a notification and at the top of the
 /// tray menu, so it reaches someone who keeps hrtz in the tray and never opens the window.
-#[tauri::command]
-fn update_ready(app: AppHandle, ctx: State<'_, Arc<Ctx>>, version: String) {
+fn update_ready(app: &AppHandle, ctx: &Ctx, version: &str) {
     let first = {
         let mut ready = ctx.update_ready.lock();
-        if ready.as_deref() == Some(version.as_str()) {
+        if ready.as_deref() == Some(version) {
             return;
         }
-        ready.replace(version.clone()).is_none()
+        ready.replace(version.to_string()).is_none()
     };
     let _ = app
         .notification()
         .builder()
-        .title(i18n::tr_with("hrtz {{version}} is ready", &[("version", &version)]))
+        .title(i18n::tr_with("hrtz {{version}} is ready", &[("version", version)]))
         .body(i18n::tr("Choose Restart to update in the tray menu or the sidebar."))
         .show();
     if first
         && let Some(menu) = ctx.tray_menu.lock().as_ref()
         && let (Ok(item), Ok(sep)) = (
-            MenuItem::with_id(&app, "update", i18n::tr("Restart to update"), true, None::<&str>),
-            PredefinedMenuItem::separator(&app),
+            MenuItem::with_id(app, "update", i18n::tr("Restart to update"), true, None::<&str>),
+            PredefinedMenuItem::separator(app),
         )
     {
         let _ = menu.insert(&item, 0);
         let _ = menu.insert(&sep, 1);
+    }
+}
+
+/// The downloaded version was let go (the channel changed): its item leaves the tray menu.
+fn update_gone(ctx: &Ctx) {
+    if ctx.update_ready.lock().take().is_some()
+        && let Some(menu) = ctx.tray_menu.lock().clone()
+        && let Some(item) = menu.get("update")
+    {
+        let _ = menu.remove(&item);
+        if menu
+            .items()
+            .ok()
+            .and_then(|items| items.into_iter().next())
+            .is_some_and(|i| i.as_predefined_menuitem().is_some())
+        {
+            let _ = menu.remove_at(0);
+        }
+    }
+}
+
+/// Checks for a newer version on the release channel picked in Settings and downloads it
+/// (`updates.rs`); once it's downloaded, the notification and the tray say so.
+async fn check_updates(app: AppHandle, asked: bool) {
+    let Some(ctx) = app.try_state::<Arc<Ctx>>() else { return };
+    let channel = ctx.prefs.read().channel;
+    let updates = app.state::<updates::Updates>();
+    if let Some(version) = updates.run(&app, channel, asked).await {
+        update_ready(&app, &ctx, &version);
     }
 }
 
@@ -277,85 +309,47 @@ fn is_portable() -> bool {
     portable::PORTABLE
 }
 
-/// The update check, on the release channel picked in Settings (`updates.rs`). The newer version,
-/// if there is one.
+/// What the sidebar shows of updates; `update-state` says each change.
 #[tauri::command]
-async fn update_check(
-    app: AppHandle,
-    ctx: State<'_, Arc<Ctx>>,
-    pending: State<'_, updates::Pending>,
-    channel: updates::Channel,
-) -> CmdResult<Option<String>> {
-    // A version downloaded before is let go (the channel changed), and its item in the tray menu.
-    if ctx.update_ready.lock().take().is_some()
-        && let Some(menu) = ctx.tray_menu.lock().clone()
-        && let Some(item) = menu.get("update")
-    {
-        let _ = menu.remove(&item);
-        if menu
-            .items()
-            .ok()
-            .and_then(|items| items.into_iter().next())
-            .is_some_and(|i| i.as_predefined_menuitem().is_some())
-        {
-            let _ = menu.remove_at(0);
-        }
-    }
-    let found = updates::check(&app, channel).await.map_err(err)?;
-    let version = found.as_ref().map(|u| u.version.clone());
-    *pending.update.lock() = found;
-    *pending.bytes.lock() = None;
-    Ok(version)
+fn update_state(updates: State<'_, updates::Updates>) -> updates::UpdateState {
+    updates.state()
 }
 
-/// Downloads the version `update_check` found, its signature checked against hrtz's key, and
-/// holds it for the restart.
+/// Check for updates, pressed in the sidebar: the result comes as `update-state`.
 #[tauri::command]
-async fn update_download(
-    pending: State<'_, updates::Pending>,
-    on_event: tauri::ipc::Channel<updates::DownloadEvent>,
-) -> CmdResult<()> {
-    use updates::DownloadEvent;
-    let update = pending.update.lock().clone().ok_or("No update to download")?;
-    let mut started = false;
-    let bytes = update
-        .download(
-            |chunk_length, content_length| {
-                if !started {
-                    started = true;
-                    let _ = on_event.send(DownloadEvent::Started { content_length });
-                }
-                let _ = on_event.send(DownloadEvent::Progress { chunk_length });
-            },
-            || {
-                let _ = on_event.send(DownloadEvent::Finished);
-            },
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-    *pending.bytes.lock() = Some(bytes);
-    Ok(())
+async fn update_check(app: AppHandle) {
+    check_updates(app, true).await;
+}
+
+#[tauri::command]
+fn update_install(app: AppHandle) -> CmdResult<()> {
+    install_update(&app)
 }
 
 /// Installs the downloaded version and restarts into it, saving what Quit saves. The installed copy
 /// runs the installer, which exits hrtz and starts the new version; the portable copy puts the new
-/// exe in its own place.
-#[tauri::command]
-fn update_install(app: AppHandle, pending: State<'_, updates::Pending>) -> CmdResult<()> {
-    let bytes = pending.bytes.lock().take().ok_or("No update downloaded")?;
+/// exe in its own place. A failure keeps the download for another try.
+fn install_update(app: &AppHandle) -> CmdResult<()> {
+    let updates = app.state::<updates::Updates>();
+    let (update, bytes) = updates.take(app).ok_or("No update downloaded")?;
     if !portable::PORTABLE {
-        let update = pending.update.lock().clone().ok_or("No update downloaded")?;
         prepare_update();
         if let Err(e) = update.install(&bytes) {
-            *pending.bytes.lock() = Some(bytes);
+            updates.put_back(app, &update, bytes);
             return Err(e.to_string());
         }
         // On Windows the installer has exited hrtz by now.
         app.restart();
     }
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(e) => {
+            updates.put_back(app, &update, bytes);
+            return Err(e.to_string());
+        }
+    };
     if let Err(e) = portable::swap_in(&exe, &bytes) {
-        *pending.bytes.lock() = Some(bytes);
+        updates.put_back(app, &update, bytes);
         return Err(if e.kind() == std::io::ErrorKind::PermissionDenied {
             i18n::tr(
                 "hrtz can't change the folder it's in. Move it to a folder of your own, or download the new version from GitHub.",
@@ -366,8 +360,14 @@ fn update_install(app: AppHandle, pending: State<'_, updates::Pending>) -> CmdRe
     }
     let shown = app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false));
     portable::start_new(&exe, !shown).map_err(|e| e.to_string())?;
-    quit(&app);
+    quit(app);
     Ok(())
+}
+
+/// The mouse met for the first time since the page last asked, for the onboarding's second half.
+#[tauri::command]
+fn take_new_mouse(ctx: State<'_, Arc<Ctx>>) -> Option<String> {
+    ctx.new_mouse.lock().take()
 }
 
 #[tauri::command]
@@ -533,7 +533,14 @@ fn set_prefs(app: AppHandle, ctx: State<'_, Arc<Ctx>>, prefs: Prefs) -> CmdResul
         ctx.signalrgb.set_on(prefs.signalrgb);
     }
     let relabel = prefs.language != ctx.prefs.read().language;
+    let channel = prefs.channel != ctx.prefs.read().channel;
     *ctx.prefs.write() = prefs.clone();
+    // A release channel picked applies at once: a version already downloaded is let go and the new
+    // channel is checked. One still downloading is kept. A dev build checks only when asked.
+    if channel && !cfg!(debug_assertions) && app.state::<updates::Updates>().let_go(&app) {
+        update_gone(&ctx);
+        tauri::async_runtime::spawn(check_updates(app.clone(), false));
+    }
     if relabel {
         i18n::set_language(prefs.language.as_deref());
         relabel_tray(&ctx);
@@ -1711,12 +1718,60 @@ fn fit_to_screen(win: &tauri::WebviewWindow) {
     }
 }
 
+/// The main window is being made: another click on the tray meanwhile doesn't make a second.
+static MAKING_MAIN: AtomicBool = AtomicBool::new(false);
+/// Where the main window was when it closed, so the next one opens there, as a hidden one did.
+static MAIN_AT: Mutex<Option<tauri::PhysicalPosition<i32>>> = Mutex::new(None);
+
+/// Shows the main window, making it first when it's closed. It's made when it's opened and
+/// destroyed when it's closed, so no web view stays loaded while hrtz sits in the tray (#49).
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
+        return;
     }
+    if MAKING_MAIN.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    // Off the main thread: WebView2 deadlocks when a window is made from an event handler there.
+    let app = app.clone();
+    thread::spawn(move || {
+        if let Err(e) = make_main(&app) {
+            eprintln!("main window: couldn't make it: {e}");
+        }
+        MAKING_MAIN.store(false, Ordering::SeqCst);
+    });
+}
+
+/// The main window, from its config (`tauri.conf.json`), shown.
+fn make_main(app: &AppHandle) -> tauri::Result<()> {
+    let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main").cloned() else { return Ok(()) };
+    let mut builder = WebviewWindowBuilder::from_config(app, &config)?;
+    // The portable copy keeps its web view's data in its folder.
+    if let Some(dir) = portable::webview_dir() {
+        builder = builder.data_directory(dir);
+    }
+    let main = builder.build()?;
+    fit_to_screen(&main);
+    // Where it was, while that's still on a screen (one unplugged since, and it's centred).
+    if let Some(at) = *MAIN_AT.lock()
+        && main.available_monitors()?.iter().any(|m| {
+            let (p, s) = (m.position(), m.size());
+            (p.x..p.x + s.width as i32).contains(&(at.x + 40)) && (p.y..p.y + s.height as i32).contains(&(at.y + 16))
+        })
+    {
+        let _ = main.set_position(at);
+    }
+    #[cfg(windows)]
+    {
+        let hwnd = main.hwnd()?.0 as isize;
+        let _ = app.run_on_main_thread(move || meter::set_main(hwnd));
+    }
+    let _ = main.show();
+    let _ = main.set_focus();
+    Ok(())
 }
 
 /// The tray menu's own items in the language just picked; `refresh_tray` does the profiles.
@@ -1758,9 +1813,21 @@ fn build_tray(app: &AppHandle, ctx: &Ctx) -> tauri::Result<()> {
         .on_menu_event(|app, e| match e.id.as_ref() {
             "open" => show_main(app),
             "quit" => quit(app),
-            // The window holds the downloaded update (src/update.ts), and installs it.
             "update" => {
-                let _ = app.emit_to("main", "update-install", ());
+                let version = match app.state::<updates::Updates>().state() {
+                    updates::UpdateState::Ready { version } => version,
+                    _ => return,
+                };
+                if let Err(reason) = install_update(app) {
+                    let _ = app
+                        .notification()
+                        .builder()
+                        .title(i18n::tr_with(
+                            "Couldn't install {{version}}: {{reason}}",
+                            &[("version", &version), ("reason", &reason)],
+                        ))
+                        .show();
+                }
             }
             id => {
                 if let Some(i) = id.strip_prefix("profile-").and_then(|n| n.parse::<u8>().ok())
@@ -1833,13 +1900,9 @@ pub fn run() {
         return;
     }
     let mut context = tauri::generate_context!();
-    // The portable copy keeps its web view's data in its folder. The main window is told where when
-    // it's made, in setup below, so it isn't made from the config first.
-    let portable_web = portable::webview_dir();
-    if portable_web.is_some() {
-        for window in context.config_mut().app.windows.iter_mut().filter(|w| w.label == "main") {
-            window.create = false;
-        }
+    // The main window is made when it's opened (`show_main`), not at start.
+    for window in context.config_mut().app.windows.iter_mut().filter(|w| w.label == "main") {
+        window.create = false;
     }
     tauri::Builder::default()
         // A second start shows this copy's window, unless it came from Start with Windows: with the
@@ -1855,11 +1918,6 @@ pub fn run() {
         // Updates: a signed manifest on the GitHub release, then a restart into the new version.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
-            if let Some(dir) = &portable_web
-                && let Some(main) = app.config().app.windows.iter().find(|w| w.label == "main").cloned()
-            {
-                WebviewWindowBuilder::from_config(app, &main)?.data_directory(dir.clone()).build()?;
-            }
             #[cfg(not(debug_assertions))]
             start_with_windows(app.handle())?;
             let handle = app.handle().clone();
@@ -1873,7 +1931,7 @@ pub fn run() {
                 portable::remove_old();
                 portable::register_for_notifications(&app.config().identifier);
             }
-            app.manage(updates::Pending::default());
+            app.manage(updates::Updates::default());
             let prefs_path = config_dir.join("prefs.json");
             let notify_handle = handle.clone();
             std::fs::create_dir_all(&data_dir)?;
@@ -1922,6 +1980,7 @@ pub fn run() {
                 tray: Mutex::new(None),
                 tray_menu: Mutex::new(None),
                 update_ready: Mutex::new(None),
+                new_mouse: Mutex::new(None),
                 profiles,
                 profile_osd_at: Mutex::new(None),
                 osd_quiet: std::sync::atomic::AtomicBool::new(false),
@@ -1987,27 +2046,37 @@ pub fn run() {
                 });
             }
 
-            if let Some(main) = app.get_webview_window("main") {
-                fit_to_screen(&main);
-            }
             #[cfg(windows)]
             {
-                if let Some(main) = app.get_webview_window("main") {
-                    let meter_handle = handle.clone();
-                    meter::attach(main.hwnd()?.0 as isize, data_dir.join("pad.json"), move |sample| {
-                        let _ = meter_handle.emit_to("main", "meter", sample);
-                    });
-                    if let Some(ctx) = app.try_state::<Arc<Ctx>>() {
-                        meter::set_tracking(ctx.prefs.read().pad_tracking);
-                        meter::set_clicks(ctx.prefs.read().click_history);
-                        meter::set_activity(ctx.prefs.read().activity);
-                    }
-                }
+                let meter_handle = handle.clone();
+                meter::attach(data_dir.join("pad.json"), move |sample| {
+                    let _ = meter_handle.emit_to("main", "meter", sample);
+                });
+                meter::set_tracking(ctx.prefs.read().pad_tracking);
+                meter::set_clicks(ctx.prefs.read().click_history);
+                meter::set_activity(ctx.prefs.read().activity);
                 watch_foreground(handle.clone());
             }
+            // Checked a little after the start and every 6 hours after, window or not. A dev build
+            // would download each release and offer to install it over itself: only a click checks
+            // there.
+            #[cfg(not(debug_assertions))]
+            {
+                let update_handle = handle.clone();
+                thread::Builder::new().name("hrtz-updates".into()).spawn(move || {
+                    thread::sleep(updates::FIRST);
+                    loop {
+                        tauri::async_runtime::block_on(check_updates(update_handle.clone(), false));
+                        thread::sleep(updates::EVERY);
+                    }
+                })?;
+            }
 
-            if !std::env::args().any(|a| a == "--minimized") {
-                show_main(&handle);
+            // Started with Windows, it stays in the tray with no window at all.
+            if !std::env::args().any(|a| a == "--minimized")
+                && let Err(e) = make_main(&handle)
+            {
+                eprintln!("main window: couldn't make it: {e}");
             }
             Ok(())
         })
@@ -2026,28 +2095,34 @@ pub fn run() {
                     ctx.hud.test(false);
                 }
             }
-            if let WindowEvent::CloseRequested { api, .. } = event
+            // Closed, the window goes for good, its web view too; the tray brings a new one.
+            if let WindowEvent::CloseRequested { .. } = event
                 && window.label() == "main"
             {
-                api.prevent_close();
-                let _ = window.hide();
+                *MAIN_AT.lock() = window.outer_position().ok();
                 #[cfg(windows)]
                 meter::set_running(false, None);
-                // Hidden to the tray, so nobody's looking at the HUD page's test.
+                // Closed to the tray, so nobody's looking at the HUD page's test.
                 if let Some(ctx) = window.app_handle().try_state::<Arc<Ctx>>() {
                     ctx.hud.test(false);
                 }
+            }
+            #[cfg(windows)]
+            if let WindowEvent::Destroyed = event
+                && window.label() == "main"
+            {
+                meter::set_main(0);
             }
         })
         .invoke_handler(tauri::generate_handler![
             get_state,
             get_states,
             windows_version,
-            update_ready,
             is_portable,
+            update_state,
             update_check,
-            update_download,
             update_install,
+            take_new_mouse,
             apply_settings,
             inspect_mice,
             inspect_read,
@@ -2105,8 +2180,14 @@ pub fn run() {
             osd_quiet,
             capture_arena_take,
         ])
-        .run(context)
-        .expect("error while running hrtz");
+        .build(context)
+        .expect("error while running hrtz")
+        .run(|_, event| {
+            // The last window closed: hrtz stays in the tray. Quit exits with a code, and goes.
+            if let tauri::RunEvent::ExitRequested { code: None, api, .. } = event {
+                api.prevent_exit();
+            }
+        });
 }
 
 /// The README's list of mice is the app's, kept in step: a model marked tested in code shows as
