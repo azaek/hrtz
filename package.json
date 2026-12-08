@@ -10,7 +10,6 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "dev:sim": "node scripts/dev-sim.mjs",
-    "dev:osd": "node scripts/dev-osd.mjs",
     "report": "node scripts/report.mjs",
     "strings": "i18next-cli extract"
   },

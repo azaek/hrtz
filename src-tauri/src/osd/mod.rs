@@ -14,14 +14,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicIsize, Ordering};
 
 use crossbeam_channel::{Sender, unbounded};
-use parking_lot::RwLock;
 
-pub use draw::{Design, Kind, Message, Style};
-
-use crate::hud::draw::Look;
+pub use draw::{Kind, Message};
 
 enum Input {
-    Show(Box<Message>, Look),
+    Show(Box<Message>),
     Quit,
 }
 
@@ -29,37 +26,25 @@ enum Input {
 pub struct Osd {
     tx: Sender<Input>,
     hwnd: Arc<AtomicIsize>,
-    design: Arc<RwLock<Design>>,
 }
 
 impl Osd {
     pub fn start() -> Self {
         let (tx, rx) = unbounded();
         let hwnd = Arc::new(AtomicIsize::new(0));
-        let design = Arc::new(RwLock::new(Design::default()));
         #[cfg(windows)]
         {
-            let (hwnd, design) = (hwnd.clone(), design.clone());
-            let _ = std::thread::Builder::new().name("hrtz-osd".into()).spawn(move || window::run(rx, hwnd, design));
+            let hwnd = hwnd.clone();
+            let _ = std::thread::Builder::new().name("hrtz-osd".into()).spawn(move || window::run(rx, hwnd));
         }
         #[cfg(not(windows))]
         drop(rx);
-        Self { tx, hwnd, design }
+        Self { tx, hwnd }
     }
 
-    /// Shows `m`, in the HUD's `look` when that's the style.
-    pub fn show(&self, m: Message, look: Look) {
-        let _ = self.tx.send(Input::Show(Box::new(m), look));
+    pub fn show(&self, m: Message) {
+        let _ = self.tx.send(Input::Show(Box::new(m)));
         self.wake();
-    }
-
-    pub fn design(&self) -> Design {
-        *self.design.read()
-    }
-
-    /// The pop-up lab's pick, until hrtz quits.
-    pub fn set_design(&self, d: Design) {
-        *self.design.write() = d;
     }
 
     fn wake(&self) {

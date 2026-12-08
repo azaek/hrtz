@@ -1489,7 +1489,7 @@ fn show_osd(ctx: &Ctx, e: &DeviceEvent, prefs: &Prefs, mouse: &MousePrefs) {
         return;
     }
     if let Some(message) = osd_message(ctx, e, mouse) {
-        ctx.osd.show(message, hud::draw::Look::of(&prefs.hud));
+        ctx.osd.show(message);
     }
 }
 
@@ -1500,62 +1500,24 @@ fn osd_message(ctx: &Ctx, e: &DeviceEvent, mouse: &MousePrefs) -> Option<osd::Me
     Some(match e {
         DeviceEvent::Dpi { stage, dpi } => osd::Message {
             kind: osd::Kind::Dpi,
-            value: thousands(*dpi),
-            unit: Some("DPI".into()),
+            title: format!("{} DPI", thousands(*dpi)),
             detail: i18n::tr_with("Stage {{stage}}", &[("stage", &(stage + 1).to_string())]),
             of: settings.and_then(|s| s.dpi_stage_count).map(|n| (*stage, n)),
         },
-        DeviceEvent::Polling { hz } => {
-            let rate = hud::model::rate(*hz);
-            let (value, unit) = rate.rsplit_once(' ').map_or((rate.clone(), None), |(v, u)| (v.into(), Some(u.into())));
-            osd::Message { kind: osd::Kind::Polling, value, unit, detail: i18n::tr("Polling rate"), of: None }
-        }
+        DeviceEvent::Polling { hz } => osd::Message {
+            kind: osd::Kind::Polling,
+            title: hud::model::rate(*hz),
+            detail: i18n::tr("Polling rate"),
+            of: None,
+        },
         DeviceEvent::Profile { index } => osd::Message {
             kind: osd::Kind::Profile,
-            value: mouse.profile_label(*index),
-            unit: None,
+            title: mouse.profile_label(*index),
             detail: i18n::tr_with("Profile {{n}}", &[("n", &(index + 1).to_string())]),
             of: state.capabilities.as_ref().and_then(|c| c.profiles).map(|n| (*index, n)),
         },
         DeviceEvent::Progress { .. } | DeviceEvent::Pairing { .. } => return None,
     })
-}
-
-/// The pop-up lab's pick (`lab-osd.html`, dev builds), until hrtz quits.
-#[tauri::command]
-fn osd_design(ctx: State<'_, Arc<Ctx>>, design: osd::Design) {
-    ctx.osd.set_design(design);
-}
-
-/// The pop-up lab's sample: the DPI at `stage` (the mouse's own stages, or four made up), the
-/// polling rate, or the profile, shown as the real one would be.
-#[tauri::command]
-fn osd_sample(ctx: State<'_, Arc<Ctx>>, kind: String, stage: Option<u8>) -> CmdResult<()> {
-    let s = ctx.hub.primary_state();
-    let st = s.settings.as_ref();
-    let mouse = mouse_prefs(&ctx, &s);
-    let event = match kind.as_str() {
-        "dpi" => {
-            let stages: Vec<u32> = st
-                .and_then(|x| x.stages.as_ref().zip(x.dpi_stage_count))
-                .map(|(all, n)| all.iter().take(n as usize).map(|s| s.dpi).collect())
-                .filter(|v: &Vec<u32>| !v.is_empty())
-                .unwrap_or_else(|| vec![800, 1600, 3200, 6400]);
-            let i = stage.unwrap_or_else(|| st.and_then(|x| x.dpi_stage).unwrap_or(1)) as usize % stages.len();
-            DeviceEvent::Dpi { stage: i as u8, dpi: stages[i] }
-        }
-        "polling" => DeviceEvent::Polling { hz: st.and_then(|x| x.polling_hz).unwrap_or(8000) },
-        "profile" => DeviceEvent::Profile { index: s.profile.unwrap_or(1) },
-        other => return Err(format!("No sample called {other}")),
-    };
-    let mut message = osd_message(&ctx, &event, &mouse).ok_or("Nothing to show")?;
-    // Without a mouse, the made-up stages and profiles still have a count to show.
-    if message.of.is_none() && kind != "polling" {
-        message.of = Some((if let DeviceEvent::Dpi { stage, .. } = event { stage } else { 1 }, 4));
-    }
-    let look = hud::draw::Look::of(&ctx.prefs.read().hud);
-    ctx.osd.show(message, look);
-    Ok(())
 }
 
 // ---- background watchers -------------------------------------------------------------------
@@ -2044,16 +2006,6 @@ pub fn run() {
                 watch_foreground(handle.clone());
             }
 
-            // The pop-up lab (`pnpm dev:osd`): a page beside the app to pick the pop-up's look and
-            // tune it, shown by the real pop-up.
-            #[cfg(debug_assertions)]
-            if std::env::var("HRTZ_LAB").is_ok_and(|v| v == "osd") {
-                WebviewWindowBuilder::new(app, "lab", tauri::WebviewUrl::App("lab-osd.html".into()))
-                    .title("hrtz pop-up lab")
-                    .inner_size(460.0, 720.0)
-                    .build()?;
-            }
-
             if !std::env::args().any(|a| a == "--minimized") {
                 show_main(&handle);
             }
@@ -2151,8 +2103,6 @@ pub fn run() {
             fix_pointer,
             test_popup,
             osd_quiet,
-            osd_design,
-            osd_sample,
             capture_arena_take,
         ])
         .run(context)

@@ -7,7 +7,6 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 use std::time::Instant;
 
 use crossbeam_channel::Receiver;
-use parking_lot::RwLock;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
@@ -27,8 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::w;
 
 use super::Input;
-use super::draw::{self, Design, Message};
-use crate::hud::draw::{Look, Painter};
+use super::draw::{self, Message};
 use crate::hud::text::Gdi;
 use crate::hud::window::Surface;
 
@@ -41,6 +39,10 @@ const FRAME_MS: u32 = 16;
 const ENTER_MS: f32 = 150.0;
 const RISE: f32 = 4.0;
 const LEAVE_MS: f32 = 200.0;
+/// On screen this long after the last change before it fades, and its box's bottom this far above
+/// the screen's (in pixels at 100%): picked in the pop-up lab (DECISIONS.md, 2026-12-08).
+const HOLD_MS: f32 = 1200.0;
+const BOTTOM: f32 = 64.0;
 
 pub(super) fn wake(hwnd: isize) {
     if hwnd != 0 {
@@ -50,7 +52,7 @@ pub(super) fn wake(hwnd: isize) {
     }
 }
 
-pub(super) fn run(rx: Receiver<Input>, hwnd_out: Arc<AtomicIsize>, design: Arc<RwLock<Design>>) {
+pub(super) fn run(rx: Receiver<Input>, hwnd_out: Arc<AtomicIsize>) {
     unsafe {
         // Physical pixels, so it's placed and sized right on every monitor.
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -61,7 +63,7 @@ pub(super) fn run(rx: Receiver<Input>, hwnd_out: Arc<AtomicIsize>, design: Arc<R
         eprintln!("osd: couldn't create its window");
         return;
     };
-    let (Some(text), Some(hud_text)) = (Gdi::text(), Gdi::new()) else {
+    let Some(fonts) = Gdi::text() else {
         eprintln!("osd: couldn't make a DC for its text");
         unsafe {
             let _ = DestroyWindow(hwnd);
@@ -72,14 +74,11 @@ pub(super) fn run(rx: Receiver<Input>, hwnd_out: Arc<AtomicIsize>, design: Arc<R
     let mut osd = State {
         hwnd,
         clock: Instant::now(),
-        fonts: text,
-        hud: Painter::new(hud_text),
-        design,
+        fonts,
         surface: None,
         shown: false,
         entered: 0,
         since: 0,
-        hold: 0,
         base: POINT::default(),
         rise: 0.0,
         alpha: 0,
@@ -149,15 +148,11 @@ struct State {
     hwnd: HWND,
     clock: Instant,
     fonts: Gdi,
-    /// The HUD style, drawn as the HUD draws, in its own faces.
-    hud: Painter<Gdi>,
-    design: Arc<RwLock<Design>>,
     surface: Option<(Surface, i32, i32)>,
     shown: bool,
     /// When the entrance started, and when the value on screen came, in ms on the clock.
     entered: u64,
     since: u64,
-    hold: u32,
     /// Where the window goes once it has risen, and how far below that it starts.
     base: POINT,
     rise: f32,
@@ -178,40 +173,34 @@ impl State {
         let mut last = None;
         for input in rx.try_iter() {
             match input {
-                Input::Show(m, look) => last = Some((m, look)),
+                Input::Show(m) => last = Some(m),
                 Input::Quit => return false,
             }
         }
-        if let Some((m, look)) = last {
-            self.show(&m, look);
+        if let Some(m) = last {
+            self.show(&m);
         }
         true
     }
 
-    fn show(&mut self, m: &Message, look: Look) {
-        let design = *self.design.read();
+    fn show(&mut self, m: &Message) {
         let Some((area, scale)) = primary() else { return };
         let dark = !crate::win::apps_are_light();
-        let Some(drawn) = draw::render(m, &design, dark, scale, &mut self.fonts, Some((&mut self.hud, look))) else {
-            return;
-        };
+        let drawn = draw::render(m, dark, scale, &mut self.fonts);
         let (w, h) = (drawn.bitmap.width as i32, drawn.bitmap.height as i32);
         if w <= 0 || h <= 0 {
             return;
         }
         let now = self.now();
-        let replay = !self.shown || design.replay;
         let width = area.right - area.left;
         self.base = POINT {
             x: area.left + (width - drawn.box_w) / 2 - drawn.box_x,
-            y: area.bottom - (design.bottom * scale).round() as i32 - drawn.box_h - drawn.box_y,
+            y: area.bottom - (BOTTOM * scale).round() as i32 - drawn.box_h - drawn.box_y,
         };
-        self.rise = if motion() { RISE * scale * design.size as f32 / 100.0 } else { 0.0 };
-        if replay {
-            self.entered = now;
-        }
+        self.rise = if motion() { RISE * scale * draw::SIZE } else { 0.0 };
+        // Each change comes in again, as the page's did.
+        self.entered = now;
         self.since = now;
-        self.hold = design.hold_ms;
         if self.surface.as_ref().is_none_or(|(_, sw, sh)| (*sw, *sh) != (w, h)) {
             self.surface = Surface::new(w, h).map(|s| (s, w, h));
         }
@@ -257,16 +246,15 @@ impl State {
         let since = now.saturating_sub(self.since) as f32;
         let mut a = if e < 1.0 { bezier(0.0, 0.0, 0.0, 1.0, e) } else { 1.0 };
         let rise = if e < 1.0 { self.rise * (1.0 - bezier(0.0, 0.0, 0.0, 1.0, e)) } else { 0.0 };
-        let hold = self.hold as f32;
-        if since > hold {
-            a *= 1.0 - bezier(0.42, 0.0, 1.0, 1.0, ((since - hold) / LEAVE_MS).min(1.0));
+        if since > HOLD_MS {
+            a *= 1.0 - bezier(0.42, 0.0, 1.0, 1.0, ((since - HOLD_MS) / LEAVE_MS).min(1.0));
         }
         ((a.clamp(0.0, 1.0) * 255.0).round() as u8, POINT { x: self.base.x, y: self.base.y + rise.round() as i32 })
     }
 
     fn frame(&mut self) {
         let now = self.now();
-        if !self.shown || now.saturating_sub(self.since) as f32 >= self.hold as f32 + LEAVE_MS {
+        if !self.shown || now.saturating_sub(self.since) as f32 >= HOLD_MS + LEAVE_MS {
             self.hide();
             return;
         }
@@ -365,10 +353,10 @@ fn bezier(x1: f32, y1: f32, x2: f32, y2: f32, x: f32) -> f32 {
 mod tests {
     use super::*;
 
-    /// Puts the real pop-up on screen, in each style, checks it rises and fades in, saves what the
-    /// screen showed, and checks it hides on time. It does appear on this PC's screen, for about
-    /// two seconds a style. `cargo test --lib osd_on_screen -- --ignored`; `HRTZ_OUT` names the
-    /// folder for `osd-on-screen-<style>.png`.
+    /// Puts the real pop-up on screen for a DPI stage and the polling rate, checks it rises and
+    /// fades in, saves what the screen showed, and checks it hides on time. It does appear on this
+    /// PC's screen, for about two seconds each. `cargo test --lib osd_on_screen -- --ignored`;
+    /// `HRTZ_OUT` names the folder for `osd-on-screen-<kind>.png`.
     #[test]
     #[ignore = "shows the pop-up on screen"]
     fn osd_on_screen() {
@@ -378,6 +366,8 @@ mod tests {
             SRCCOPY,
         };
         use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsWindowVisible, PM_REMOVE};
+
+        use super::super::Kind;
 
         fn pump(osd: &mut State, ms: u64) {
             let until = Instant::now() + std::time::Duration::from_millis(ms);
@@ -396,41 +386,27 @@ mod tests {
 
         unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         let hwnd = create_window().unwrap();
-        let design = Arc::new(RwLock::new(Design::default()));
         let mut osd = State {
             hwnd,
             clock: Instant::now(),
             fonts: Gdi::text().unwrap(),
-            hud: Painter::new(Gdi::new().unwrap()),
-            design: design.clone(),
             surface: None,
             shown: false,
             entered: 0,
             since: 0,
-            hold: 0,
             base: POINT::default(),
             rise: 0.0,
             alpha: 0,
             pos: POINT::default(),
             timer: false,
         };
-        let m = Message {
-            kind: super::super::Kind::Dpi,
-            value: "1,600".into(),
-            unit: Some("DPI".into()),
-            detail: "Stage 2".into(),
-            of: Some((1, 4)),
-        };
-        let look = Look::of(&crate::store::Prefs::default().hud);
+        let samples = [
+            Message { kind: Kind::Dpi, title: "1,600 DPI".into(), detail: "Stage 2".into(), of: Some((1, 4)) },
+            Message { kind: Kind::Polling, title: "8K Hz".into(), detail: "Polling rate".into(), of: None },
+        ];
         let dir = std::env::var("HRTZ_OUT").map(std::path::PathBuf::from).unwrap_or_else(|_| std::env::temp_dir());
-        for style in [
-            super::super::Style::Flyout,
-            super::super::Style::Stages,
-            super::super::Style::Large,
-            super::super::Style::Hud,
-        ] {
-            *design.write() = Design { style, ..Design::default() };
-            osd.show(&m, look);
+        for m in &samples {
+            osd.show(m);
             assert!(osd.shown && unsafe { IsWindowVisible(hwnd) }.as_bool());
             assert!(osd.alpha < 128, "starts faded out: {}", osd.alpha);
             assert!(osd.pos.y > osd.base.y, "starts below");
@@ -465,9 +441,10 @@ mod tests {
                 p.swap(0, 2);
                 p[3] = 255;
             }
-            let file = dir.join(format!("osd-on-screen-{style:?}.png").to_lowercase());
+            let kind = m.kind;
+            let file = dir.join(format!("osd-on-screen-{kind:?}.png").to_lowercase());
             std::fs::write(&file, crate::win::encode_png(w as u32, h as u32, &px).unwrap()).unwrap();
-            eprintln!("{style:?}: {w}x{h} at {},{}; saved {}", r.left, r.top, file.display());
+            eprintln!("{kind:?}: {w}x{h} at {},{}; saved {}", r.left, r.top, file.display());
 
             // Held until 1.2 s after it came, faded, and hidden at 1.4 s.
             let after = |osd: &State| osd.now() - osd.since;
