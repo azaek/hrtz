@@ -364,6 +364,16 @@ fn install_update(app: &AppHandle) -> CmdResult<()> {
     Ok(())
 }
 
+/// Shows the window asking, once its splash can paint (public/show.js), so it never opens blank.
+/// Nothing when it's showing already, so a reload doesn't take the focus.
+#[tauri::command]
+fn show_window(window: tauri::WebviewWindow) {
+    if !window.is_visible().unwrap_or(true) {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
 /// The mouse met for the first time since the page last asked, for the onboarding's second half.
 #[tauri::command]
 fn take_new_mouse(ctx: State<'_, Arc<Ctx>>) -> Option<String> {
@@ -1722,6 +1732,9 @@ fn fit_to_screen(win: &tauri::WebviewWindow) {
 static MAKING_MAIN: AtomicBool = AtomicBool::new(false);
 /// Where the main window was when it closed, so the next one opens there, as a hidden one did.
 static MAIN_AT: Mutex<Option<tauri::PhysicalPosition<i32>>> = Mutex::new(None);
+/// A new main window shows itself once its splash can paint; if its page hasn't asked by then, it
+/// shows anyway.
+const SHOW_ANYWAY: Duration = Duration::from_millis(1500);
 
 /// Shows the main window, making it first when it's closed. It's made when it's opened and
 /// destroyed when it's closed, so no web view stays loaded while hrtz sits in the tray (#49).
@@ -1769,8 +1782,15 @@ fn make_main(app: &AppHandle) -> tauri::Result<()> {
         let hwnd = main.hwnd()?.0 as isize;
         let _ = app.run_on_main_thread(move || meter::set_main(hwnd));
     }
-    let _ = main.show();
-    let _ = main.set_focus();
+    // The page shows it once its splash can paint (`show_window`); this is for a page that never
+    // gets that far.
+    thread::spawn(move || {
+        thread::sleep(SHOW_ANYWAY);
+        if !main.is_visible().unwrap_or(true) {
+            let _ = main.show();
+            let _ = main.set_focus();
+        }
+    });
     Ok(())
 }
 
@@ -2123,6 +2143,7 @@ pub fn run() {
             update_check,
             update_install,
             take_new_mouse,
+            show_window,
             apply_settings,
             inspect_mice,
             inspect_read,
