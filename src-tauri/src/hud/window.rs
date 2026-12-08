@@ -211,9 +211,9 @@ struct Place {
 }
 
 /// The DIB the window's pixels come from.
-struct Surface {
-    dc: HDC,
-    bmp: HBITMAP,
+pub(crate) struct Surface {
+    pub(crate) dc: HDC,
+    pub(crate) bmp: HBITMAP,
     old: HGDIOBJ,
     bits: *mut u8,
     w: i32,
@@ -221,7 +221,7 @@ struct Surface {
 }
 
 impl Surface {
-    fn new(w: i32, h: i32) -> Option<Self> {
+    pub(crate) fn new(w: i32, h: i32) -> Option<Self> {
         unsafe {
             let dc = CreateCompatibleDC(None);
             if dc.is_invalid() {
@@ -249,7 +249,7 @@ impl Surface {
         }
     }
 
-    fn write(&mut self, bgra: &[u8]) {
+    pub(crate) fn write(&mut self, bgra: &[u8]) {
         let n = (self.w * self.h * 4) as usize;
         if bgra.len() == n {
             unsafe { std::ptr::copy_nonoverlapping(bgra.as_ptr(), self.bits, n) };

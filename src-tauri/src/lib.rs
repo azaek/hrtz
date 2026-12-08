@@ -9,6 +9,7 @@ pub mod i18n;
 pub mod inspect;
 pub mod installed;
 pub mod mice;
+pub mod osd;
 pub mod pad;
 pub mod portable;
 pub mod signalrgb;
@@ -29,7 +30,7 @@ mod win;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -37,7 +38,7 @@ use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -47,9 +48,6 @@ use store::{
     AutoReason, BackupDevice, BackupMeta, Backups, KnownMice, KnownMouse, Met, MousePrefs, Prefs, ProfileSnapshot,
 };
 use tray::{TrayLevel, TrayStyle};
-
-const OSD_W: f64 = 280.0;
-const OSD_H: f64 = 76.0;
 
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
@@ -81,7 +79,8 @@ struct Ctx {
     prefs_path: PathBuf,
     backups: Backups,
     status: RwLock<AppStatus>,
-    osd_gen: AtomicU64,
+    /// The DPI, polling and profile pop-up.
+    osd: osd::Osd,
     /// Mice the low battery alert has told about, until they charge.
     low_alerted: Mutex<HashSet<String>>,
     /// The battery saver is changing the polling rate.
@@ -1123,7 +1122,7 @@ fn test_popup(app: AppHandle, ctx: State<'_, Arc<Ctx>>, kind: String) -> CmdResu
         other => return Err(format!("No pop-up called {other}")),
     };
     if let Some(e) = event {
-        show_osd(&app, &ctx, &e, &prefs, &mouse);
+        show_osd(&ctx, &e, &prefs, &mouse);
     }
     Ok(())
 }
@@ -1385,7 +1384,7 @@ fn on_device_change(app: &AppHandle, s: &DeviceState, event: Option<DeviceEvent>
         Some(DeviceEvent::Pairing { seconds_left }) => {
             let _ = app.emit("pairing", seconds_left);
         }
-        Some(e) if prefs.osd => show_osd(app, &ctx, &e, &prefs, &mouse),
+        Some(e) if prefs.osd => show_osd(&ctx, &e, &prefs, &mouse),
         _ => {}
     }
 }
@@ -1469,7 +1468,7 @@ fn first_meeting(app: &AppHandle, ctx: &Arc<Ctx>, s: &DeviceState) {
     });
 }
 
-fn show_osd(app: &AppHandle, ctx: &Ctx, e: &DeviceEvent, prefs: &Prefs, mouse: &MousePrefs) {
+fn show_osd(ctx: &Ctx, e: &DeviceEvent, prefs: &Prefs, mouse: &MousePrefs) {
     if ctx.osd_quiet.load(std::sync::atomic::Ordering::SeqCst) {
         return;
     }
@@ -1489,60 +1488,74 @@ fn show_osd(app: &AppHandle, ctx: &Ctx, e: &DeviceEvent, prefs: &Prefs, mouse: &
     if ctx.hud.suppresses_osd() && hud_shows(&prefs.hud, e) {
         return;
     }
-    let Some(osd) = app.get_webview_window("osd") else { return };
-    #[derive(Serialize, Clone)]
-    struct Osd {
-        kind: &'static str,
-        title: String,
-        detail: String,
+    if let Some(message) = osd_message(ctx, e, mouse) {
+        ctx.osd.show(message, hud::draw::Look::of(&prefs.hud));
     }
-    let payload = match e {
-        DeviceEvent::Dpi { stage, dpi } => Osd {
-            kind: "dpi",
-            title: format!("{} DPI", thousands(*dpi)),
+}
+
+/// What the pop-up says for `e`.
+fn osd_message(ctx: &Ctx, e: &DeviceEvent, mouse: &MousePrefs) -> Option<osd::Message> {
+    let state = ctx.hub.primary_state();
+    let settings = state.settings.as_ref();
+    Some(match e {
+        DeviceEvent::Dpi { stage, dpi } => osd::Message {
+            kind: osd::Kind::Dpi,
+            value: thousands(*dpi),
+            unit: Some("DPI".into()),
             detail: i18n::tr_with("Stage {{stage}}", &[("stage", &(stage + 1).to_string())]),
+            of: settings.and_then(|s| s.dpi_stage_count).map(|n| (*stage, n)),
         },
         DeviceEvent::Polling { hz } => {
-            Osd { kind: "polling", title: hud::model::rate(*hz), detail: i18n::tr("Polling rate") }
+            let rate = hud::model::rate(*hz);
+            let (value, unit) = rate.rsplit_once(' ').map_or((rate.clone(), None), |(v, u)| (v.into(), Some(u.into())));
+            osd::Message { kind: osd::Kind::Polling, value, unit, detail: i18n::tr("Polling rate"), of: None }
         }
-        DeviceEvent::Profile { index } => Osd {
-            kind: "profile",
-            title: mouse.profile_label(*index),
+        DeviceEvent::Profile { index } => osd::Message {
+            kind: osd::Kind::Profile,
+            value: mouse.profile_label(*index),
+            unit: None,
             detail: i18n::tr_with("Profile {{n}}", &[("n", &(index + 1).to_string())]),
+            of: state.capabilities.as_ref().and_then(|c| c.profiles).map(|n| (*index, n)),
         },
-        DeviceEvent::Progress { .. } | DeviceEvent::Pairing { .. } => return,
-    };
-    if let Ok(Some(m)) = osd.primary_monitor() {
-        let scale = m.scale_factor();
-        let (mw, mh) = (m.size().width as f64, m.size().height as f64);
-        let x = m.position().x as f64 + (mw - OSD_W * scale) / 2.0;
-        let y = m.position().y as f64 + mh - (OSD_H + 120.0) * scale;
-        let _ = osd.set_position(PhysicalPosition::new(x as i32, y as i32));
-    }
-    let _ = osd.emit_to("osd", "osd", payload);
-    #[cfg(windows)]
-    if let Ok(h) = osd.hwnd() {
-        win::show_no_activate(h.0 as isize);
-    }
-    let _ = osd.set_always_on_top(true);
-    let generation = ctx.osd_gen.fetch_add(1, Ordering::SeqCst) + 1;
-    let app = app.clone();
-    // On screen 1.2 s, then a 0.2 s fade in the page; hidden once that's done. A newer value
-    // restarts it.
-    thread::spawn(move || {
-        thread::sleep(Duration::from_millis(1450));
-        if let Some(ctx) = app.try_state::<Arc<Ctx>>()
-            && ctx.osd_gen.load(Ordering::SeqCst) == generation
-            && let Some(w) = app.get_webview_window("osd")
-        {
-            #[cfg(windows)]
-            if let Ok(h) = w.hwnd() {
-                win::hide(h.0 as isize);
-            }
-            #[cfg(not(windows))]
-            let _ = w.hide();
+        DeviceEvent::Progress { .. } | DeviceEvent::Pairing { .. } => return None,
+    })
+}
+
+/// The pop-up lab's pick (`lab-osd.html`, dev builds), until hrtz quits.
+#[tauri::command]
+fn osd_design(ctx: State<'_, Arc<Ctx>>, design: osd::Design) {
+    ctx.osd.set_design(design);
+}
+
+/// The pop-up lab's sample: the DPI at `stage` (the mouse's own stages, or four made up), the
+/// polling rate, or the profile, shown as the real one would be.
+#[tauri::command]
+fn osd_sample(ctx: State<'_, Arc<Ctx>>, kind: String, stage: Option<u8>) -> CmdResult<()> {
+    let s = ctx.hub.primary_state();
+    let st = s.settings.as_ref();
+    let mouse = mouse_prefs(&ctx, &s);
+    let event = match kind.as_str() {
+        "dpi" => {
+            let stages: Vec<u32> = st
+                .and_then(|x| x.stages.as_ref().zip(x.dpi_stage_count))
+                .map(|(all, n)| all.iter().take(n as usize).map(|s| s.dpi).collect())
+                .filter(|v: &Vec<u32>| !v.is_empty())
+                .unwrap_or_else(|| vec![800, 1600, 3200, 6400]);
+            let i = stage.unwrap_or_else(|| st.and_then(|x| x.dpi_stage).unwrap_or(1)) as usize % stages.len();
+            DeviceEvent::Dpi { stage: i as u8, dpi: stages[i] }
         }
-    });
+        "polling" => DeviceEvent::Polling { hz: st.and_then(|x| x.polling_hz).unwrap_or(8000) },
+        "profile" => DeviceEvent::Profile { index: s.profile.unwrap_or(1) },
+        other => return Err(format!("No sample called {other}")),
+    };
+    let mut message = osd_message(&ctx, &event, &mouse).ok_or("Nothing to show")?;
+    // Without a mouse, the made-up stages and profiles still have a count to show.
+    if message.of.is_none() && kind != "polling" {
+        message.of = Some((if let DeviceEvent::Dpi { stage, .. } = event { stage } else { 1 }, 4));
+    }
+    let look = hud::draw::Look::of(&ctx.prefs.read().hud);
+    ctx.osd.show(message, look);
+    Ok(())
 }
 
 // ---- background watchers -------------------------------------------------------------------
@@ -1941,7 +1954,7 @@ pub fn run() {
                 prefs_path,
                 backups: Backups::new(data_dir.join("backups")),
                 status: RwLock::new(AppStatus::default()),
-                osd_gen: AtomicU64::new(0),
+                osd: osd::Osd::start(),
                 low_alerted: Mutex::new(HashSet::new()),
                 saver_busy: AtomicBool::new(false),
                 tray: Mutex::new(None),
@@ -2012,23 +2025,6 @@ pub fn run() {
                 });
             }
 
-            let mut osd = WebviewWindowBuilder::new(app, "osd", WebviewUrl::App("index.html".into()));
-            if let Some(dir) = &portable_web {
-                osd = osd.data_directory(dir.clone());
-            }
-            osd.title("hrtz OSD")
-                .inner_size(OSD_W, OSD_H)
-                .decorations(false)
-                .transparent(true)
-                .shadow(false)
-                .always_on_top(true)
-                .skip_taskbar(true)
-                .resizable(false)
-                .focused(false)
-                .visible(false)
-                .build()?
-                .set_ignore_cursor_events(true)?;
-
             if let Some(main) = app.get_webview_window("main") {
                 fit_to_screen(&main);
             }
@@ -2046,6 +2042,16 @@ pub fn run() {
                     }
                 }
                 watch_foreground(handle.clone());
+            }
+
+            // The pop-up lab (`pnpm dev:osd`): a page beside the app to pick the pop-up's look and
+            // tune it, shown by the real pop-up.
+            #[cfg(debug_assertions)]
+            if std::env::var("HRTZ_LAB").is_ok_and(|v| v == "osd") {
+                WebviewWindowBuilder::new(app, "lab", tauri::WebviewUrl::App("lab-osd.html".into()))
+                    .title("hrtz pop-up lab")
+                    .inner_size(460.0, 720.0)
+                    .build()?;
             }
 
             if !std::env::args().any(|a| a == "--minimized") {
@@ -2145,6 +2151,8 @@ pub fn run() {
             fix_pointer,
             test_popup,
             osd_quiet,
+            osd_design,
+            osd_sample,
             capture_arena_take,
         ])
         .run(context)
