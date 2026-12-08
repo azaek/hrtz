@@ -8,6 +8,7 @@ Notes for the next version go under `## Unreleased`. Releasing it gives that hea
 
 ### Improved
 - hrtz takes much less memory in the tray: about 10 MB, down from about 155 MB. Closing the window now closes its web view too, and started with Windows, hrtz doesn't load one until you open it. Updates are still checked and downloaded in the background.
+- Opening hrtz shows its emblem while the window loads, instead of the window filling in piece by piece.
 - The DPI, polling rate and profile pop-up is drawn by hrtz itself now, a little smaller and lower on the screen, with a dot for each DPI stage or profile and the current one in the accent colour.
 - The ATK X1 V2 Ultimate is now tested. A check on a real one passed on its 8K receiver: its DPI stages, their colour and the DPI light, polling rate, lift-off distance, sensor mode, sensor angle, debounce, motion sync, angle snapping, ripple control and the onboard profiles, with each of its five buttons seen.
 - ATK's second-generation X1, F1, U2 and Z1 mice now show the names they're sold under, such as X1 V2 Ultimate, where hrtz said X1 Ultimate 2.0.
