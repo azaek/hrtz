@@ -4,6 +4,13 @@ Newest first. Each version lists what's **New**, **Improved** and **Fixed**. The
 
 Notes for the next version go under `## Unreleased`. Releasing it gives that heading the version and the day's date: `## 0.2.0 — 2026-11-02`.
 
+## Unreleased
+
+### Improved
+- The ATK X1 V2 Ultimate is now tested. A check on a real one passed on its 8K receiver: its DPI stages, their colour and the DPI light, polling rate, lift-off distance, sensor mode, sensor angle, debounce, motion sync, angle snapping, ripple control and the onboard profiles, with each of its five buttons seen.
+- ATK's second-generation X1, F1, U2 and Z1 mice now show the names they're sold under, such as X1 V2 Ultimate, where hrtz said X1 Ultimate 2.0.
+- ATK's X1 V2 mice show ATK's own picture of them, in black, metal red or metal silver: the X1 V2 Ultimate, Ultimate +, Ultimate Silent, Ultra Max, EXTREME and EXTREME +, and the X1 EXTREME GT, X1 SE NK, X1 S NK (PAW3950 Ultra) and X1 MAG, which share its shape.
+
 ## 0.6.3 — 2026-12-07
 
 ### Fixed

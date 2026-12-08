@@ -20,4 +20,6 @@ They belong to Logitech. They are **not** covered by this project's license, and
 
 `atk-r1-black.webp` is ATK's own render of VXE's R1, from the same app (its device picture for the R1), turned and scaled the same way. hrtz shows it for every model of VXE's R1 line.
 
-It belongs to ATK. It is **not** covered by this project's license, and is included only to show which mouse is connected. If ATK asks, it will be removed.
+`atk-x1-v2-black.webp`, `atk-x1-v2-metal-red.webp` and `atk-x1-v2-metal-silver.webp` are ATK's own renders of the X1 V2, one per colour, from ATK HUB 3.2.33 (its pictures for the X1 V2 line), turned and scaled the same way. hrtz shows each model of the line in the colour ATK's app shows it in first.
+
+They belong to ATK. They are **not** covered by this project's license, and are included only to show which mouse is connected. If ATK asks, they will be removed.

@@ -11,6 +11,9 @@ import mid6 from "./assets/models/mid6.png";
 import mid9 from "./assets/models/mid9.png";
 import atkR1Black from "./assets/models/atk-r1-black.webp";
 import atkU2PlusBlack from "./assets/models/atk-u2-plus-black.webp";
+import atkX1V2Black from "./assets/models/atk-x1-v2-black.webp";
+import atkX1V2MetalRed from "./assets/models/atk-x1-v2-metal-red.webp";
+import atkX1V2MetalSilver from "./assets/models/atk-x1-v2-metal-silver.webp";
 import g305Black from "./assets/models/g305-black.webp";
 import g305Blue from "./assets/models/g305-blue.webp";
 import g305Lilac from "./assets/models/g305-lilac.webp";
@@ -124,6 +127,19 @@ export const MODEL_ART: Record<number, ModelArt> = {
  *  frame above (see NOTICE.md). No buttons are placed: hrtz doesn't offer an ATK's yet. */
 const ATK_ART: Record<string, ModelArt> = {
   "2-78": { name: "U2 Plus", image: atkU2PlusBlack, size: [298, 263], hotspots: {}, get view() { return t("viewed from above"); } },
+  // ATK's X1 V2 line shares one shell: ATK's app's X1 V2 picture for each of its models in hrtz's
+  // list, in the colour ATK's app shows that model in first. Some of these IDs are other mice in
+  // ATK's list too; these are the ones hrtz names as X1s.
+  ...Object.fromEntries(
+    [
+      ...["1-10", "1-11", "1-32", "1-46", "1-76", "1-87", "2-77", "2-132"].map((k) => [k, atkX1V2Black] as const),
+      ...["1-9", "1-22", "1-45"].map((k) => [k, atkX1V2MetalRed] as const),
+      ["2-135", atkX1V2MetalSilver] as const,
+    ].map(([k, image]) => [
+      k,
+      { name: "X1 V2", image, size: [298, 263] as [number, number], hotspots: {}, get view() { return t("viewed from above"); } },
+    ]),
+  ),
   // VXE's R1 line shares one shell: ATK's app's R1 picture for each of its models in ATK's list.
   ...Object.fromEntries(
     ["1-20", "2-7", "2-8", "2-11", "2-12", "2-27", "2-28", "2-29", "2-30", "2-31", "2-32", "2-34", "2-57", "2-63", "2-67", "2-114", "2-116", "2-117", "2-125", "2-126", "2-127", "2-130", "2-136", "2-137"].map((k) => [

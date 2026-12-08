@@ -20,13 +20,14 @@ in place of their own "Mouse Drive Beta" app, and Logitech's PRO X SUPERLIGHT, w
 | Logitech PRO X SUPERLIGHT 2 DEX | Not tested yet |
 | Logitech PRO X SUPERLIGHT 2c | Tested |
 | Logitech G304 / G305 | Tested |
+| ATK X1 V2 Ultimate | Tested |
 | VXE R1 PRO (PAW3395) | Tested |
 | VXE R1 (PAW3395) | Tested |
 | VXE R1 PRO MAX (PAW3395) | Tested |
 | VXE R1 PRO (PAW3950 Ultra) | Tested |
 
 <details>
-<summary>ATK, VXE and MAD mice not tested yet (133)</summary>
+<summary>ATK, VXE and MAD mice not tested yet (132)</summary>
 
 | Mouse | Status |
 |---|---|
@@ -66,18 +67,18 @@ in place of their own "Mouse Drive Beta" app, and Logitech's PRO X SUPERLIGHT, w
 | ATK Dragonfly F1S | Not tested yet |
 | ATK Duckbill EXTREME | Not tested yet |
 | ATK Duckbill Ultra | Not tested yet |
-| ATK F1 EXTREME 2.0 | Not tested yet |
 | ATK F1 EXTREME | Not tested yet |
-| ATK F1 LEVIATAN 2.0 | Not tested yet |
 | ATK F1 LEVIATAN | Not tested yet |
 | ATK F1 PRO MAX | Not tested yet |
 | ATK F1 PRO | Not tested yet |
-| ATK F1 Ultimate 2.0 + | Not tested yet |
-| ATK F1 Ultimate 2.0 | Not tested yet |
 | ATK F1 Ultimate | Not tested yet |
-| ATK F1 Ultra Max 2.0 (PAW3395 Ultra) | Not tested yet |
-| ATK F1 Ultra Max 2.0 (PAW3950 Ultra) | Not tested yet |
 | ATK F1 Ultra | Not tested yet |
+| ATK F1 V2 EXTREME | Not tested yet |
+| ATK F1 V2 LEVIATAN | Not tested yet |
+| ATK F1 V2 Ultimate + | Not tested yet |
+| ATK F1 V2 Ultimate | Not tested yet |
+| ATK F1 V2 Ultra Max (PAW3395 Ultra) | Not tested yet |
+| ATK F1 V2 Ultra Max (PAW3950 Ultra) | Not tested yet |
 | ATK F1 V3 EXTREME + | Not tested yet |
 | ATK F1 V3 LEVIATAN + | Not tested yet |
 | ATK F1 V3 PIKACHU Edition | Not tested yet |
@@ -92,23 +93,21 @@ in place of their own "Mouse Drive Beta" app, and Logitech's PRO X SUPERLIGHT, w
 | ATK PHANTOM EXTREME | Not tested yet |
 | ATK PHANTOM ULTIMATE | Not tested yet |
 | ATK U2 MINI | Not tested yet |
-| ATK U2 Mini 2.0 + | Not tested yet |
-| ATK U2 Mini 2.0 | Not tested yet |
 | ATK U2 NK | Not tested yet |
 | ATK U2 Plus NK (PAW3395) | Not tested yet |
 | ATK U2 Plus NK (PAW3950 Ultra) | Not tested yet |
 | ATK U2 Pro Max (PAW3395 Ultra) | Not tested yet |
 | ATK U2 Pro Max (PAW3950 Ultra) | Not tested yet |
 | ATK U2 SE NK | Not tested yet |
-| ATK U2 Ultimate 2.0 + | Not tested yet |
-| ATK U2 Ultimate 2.0 | Not tested yet |
 | ATK U2 Ultimate | Not tested yet |
-| ATK U2 Ultra Max 2.0 | Not tested yet |
 | ATK U2 Ultra | Not tested yet |
+| ATK U2 V2 Mini + | Not tested yet |
+| ATK U2 V2 Mini | Not tested yet |
+| ATK U2 V2 Ultimate + | Not tested yet |
+| ATK U2 V2 Ultimate | Not tested yet |
+| ATK U2 V2 Ultra Max | Not tested yet |
 | ATK U2 | Not tested yet |
 | ATK X1 Air + | Not tested yet |
-| ATK X1 EXTREME 2.0 + | Not tested yet |
-| ATK X1 EXTREME 2.0 | Not tested yet |
 | ATK X1 EXTREME GT | Not tested yet |
 | ATK X1 EXTREME | Not tested yet |
 | ATK X1 Lite | Not tested yet |
@@ -118,14 +117,15 @@ in place of their own "Mouse Drive Beta" app, and Logitech's PRO X SUPERLIGHT, w
 | ATK X1 S NK (PAW3395) | Not tested yet |
 | ATK X1 S NK (PAW3950 Ultra) | Not tested yet |
 | ATK X1 SE NK | Not tested yet |
-| ATK X1 Ultimate 2.0 + | Not tested yet |
-| ATK X1 Ultimate 2.0 Silent | Not tested yet |
-| ATK X1 Ultimate 2.0 | Not tested yet |
 | ATK X1 Ultimate | Not tested yet |
-| ATK X1 Ultra Max 2.0 (PAW3395 Ultra) | Not tested yet |
-| ATK X1 Ultra Max 2.0 (PAW3950 DM) | Not tested yet |
-| ATK X1 Ultra Max 2.0 (PAW3950 Ultra) | Not tested yet |
 | ATK X1 Ultra | Not tested yet |
+| ATK X1 V2 EXTREME + | Not tested yet |
+| ATK X1 V2 EXTREME | Not tested yet |
+| ATK X1 V2 Ultimate + | Not tested yet |
+| ATK X1 V2 Ultimate Silent | Not tested yet |
+| ATK X1 V2 Ultra Max (PAW3395 Ultra) | Not tested yet |
+| ATK X1 V2 Ultra Max (PAW3950 DM) | Not tested yet |
+| ATK X1 V2 Ultra Max (PAW3950 Ultra) | Not tested yet |
 | ATK X1E | Not tested yet |
 | ATK Y9 NK | Not tested yet |
 | ATK Y9 PRO MAX | Not tested yet |
@@ -135,9 +135,9 @@ in place of their own "Mouse Drive Beta" app, and Logitech's PRO X SUPERLIGHT, w
 | ATK Y9 Ultimate | Not tested yet |
 | ATK Z1 PRO MAX | Not tested yet |
 | ATK Z1 PRO | Not tested yet |
-| ATK Z1 Ultimate 2.0 + | Not tested yet |
-| ATK Z1 Ultimate 2.0 | Not tested yet |
 | ATK Z1 Ultra | Not tested yet |
+| ATK Z1 V2 Ultimate + | Not tested yet |
+| ATK Z1 V2 Ultimate | Not tested yet |
 | ATK ZERO EX + | Not tested yet |
 | ATK ZERO EX | Not tested yet |
 | ATK ZERO | Not tested yet |

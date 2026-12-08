@@ -555,6 +555,10 @@ mod tests {
         assert_eq!(MODELS.len(), 160);
         assert_eq!(model(2, 78).map(|m| m.name), Some("U2 Plus NK (PAW3395)"));
         assert_eq!(model(2, 7).map(|m| (m.brand, m.name)), Some(("VXE", "R1 PRO (PAW3395)")));
+        // ATK's app calls its second X1, F1, U2 and Z1 "2.0"; they're sold as V2. The A9's is sold as
+        // its app names it.
+        assert_eq!(model(1, 10).map(|m| m.name), Some("X1 V2 Ultimate"));
+        assert!(MODELS.iter().all(|m| !m.name.contains("2.0") || m.name.starts_with("A9 ")), "only the A9 keeps 2.0");
         // The U2 Plus NK with a PAW3950 Ultra: its own name, and its own DPI method.
         let u2u = model(2, 124).unwrap();
         assert_eq!((u2u.name, u2u.sensor.dpi_method()), ("U2 Plus NK (PAW3950 Ultra)", Some(Method::Ultra)));
@@ -567,8 +571,9 @@ mod tests {
         // PAW3395, whose check passed on its 1K receiver (hrtz 0.5.7, 2026-11-18, MID 12), with the
         // other ID ATK's app gives it (11); the R1 PRO with a PAW3395, whose check passed on its 1K
         // receiver and its cable (hrtz 0.6.0, 2026-12-03, MID 8), with the other ID ATK's app gives
-        // it (7).
-        let tested = [(2, 125), (2, 27), (2, 28), (2, 34), (2, 11), (2, 12), (2, 7), (2, 8)];
+        // it (7); the X1 V2 Ultimate, whose check passed on its 8K receiver (hrtz 0.6.3, 2026-12-07,
+        // CID 1, MID 10).
+        let tested = [(2, 125), (2, 27), (2, 28), (2, 34), (2, 11), (2, 12), (2, 7), (2, 8), (1, 10)];
         for (i, a) in MODELS.iter().enumerate() {
             assert!(MODELS[i + 1..].iter().all(|b| (a.cid, a.mid) != (b.cid, b.mid)), "{a:?}");
             assert!(["ATK", "VXE", "MAD"].contains(&a.brand));
