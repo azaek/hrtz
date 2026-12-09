@@ -1,6 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import { currentDpi, topRate, type AutoReason, type BackupMeta, type BatteryEntry, type BatterySummary, type ButtonAction, type ButtonEvent, type ConnStats, type DeviceState, type GameSensitivity, type Inspected, type KnownMouse, type MeterSample, type MouseRead, type PadView, type Picture, type PointerSettings, type Prefs, type RunningApp, type Settings, type Stroke, type WheelEvent } from "@/api";
+import { currentDpi, topRate, type AutoReason, type BackupMeta, type BatteryEntry, type BatterySummary, type ButtonAction, type ButtonEvent, type ConnStats, type DeviceState, type GameSensitivity, type Inspected, type KnownMouse, type MeterSample, type MouseRead, type PadView, type Picture, type PointerSettings, type Prefs, type RunningApp, type Settings, type Stroke, type UpdateState, type WheelEvent } from "@/api";
 
 /** This PC's data (src/lab/data), read through a glob: it's git-ignored, so a fresh clone has none
  *  and still type-checks. Without it the lab says how to make it. */
@@ -33,7 +33,7 @@ const miceJson = DATA["../data/mice.json"] as KnownMouse[] | undefined;
 
 export type Backup = BackupMeta & { settings: Settings };
 
-/** The stand-in update's state, from the page's `?update=` (see "update_check"). */
+/** The stand-in update's state, from the page's `?update=` (see `checkUpdate`). */
 const UPDATE = new URLSearchParams(location.search).get("update");
 
 const clone = <T>(x: T): T => structuredClone(x);
@@ -198,8 +198,39 @@ export const fake = {
   /** Ms a flash read or write takes, as on the mouse (about 35 reads of 200 bytes). */
   flashMs: 1400,
   listeners: new Set<() => void>(),
+  update: { status: "idle" } as UpdateState,
 };
 const changed = () => fake.listeners.forEach((l) => l());
+
+// ---- Updates ---------------------------------------------------------------------------------------
+
+const setUpdate = (s: UpdateState) => {
+  fake.update = s;
+  void emit("update-state", s);
+};
+
+/** As `updates.rs` runs a check someone asked for: a newer version with `?update=`, downloaded
+ *  slowly (`downloading`) or at once (`ready`); without it, up to date. */
+async function checkUpdate(channel: string) {
+  const { status } = fake.update;
+  if (status !== "idle") return;
+  setUpdate({ status: "checking" });
+  await wait(600);
+  if (!UPDATE) {
+    setUpdate({ status: "current" });
+    await wait(4000);
+    if (fake.update.status === "current") setUpdate({ status: "idle" });
+    return;
+  }
+  const version = channel === "experimental" ? "0.3.0-experimental.1" : "0.2.0";
+  const total = 9_800_000;
+  const steps = UPDATE === "ready" ? 1 : 40;
+  for (let i = 0; i <= steps; i++) {
+    setUpdate({ status: "downloading", version, received: (total / steps) * i, total });
+    await wait(UPDATE === "ready" ? 0 : 500);
+  }
+  setUpdate({ status: "ready", version });
+}
 
 let rev = 1;
 export function pushDevice(patch: Partial<DeviceState>) {
@@ -1307,23 +1338,15 @@ async function handle(cmd: string, args: Record<string, unknown>): Promise<unkno
     case "plugin:dialog|open":
       return "C:\\Users\\you\\Downloads\\mouse-backup.json";
     // A newer version, for the sidebar's update states: ?update=downloading (slow) or ?update=ready
-    // (at once), on either channel. Without the parameter there's none.
+    // (at once). Without the parameter there's none.
+    case "update_state":
+      return fake.update;
     case "update_check":
-      return UPDATE ? (args.channel === "experimental" ? "0.3.0-experimental.1" : "0.2.0") : null;
-    case "update_download": {
-      const send = (args.onEvent as { onmessage?: (e: unknown) => void } | undefined)?.onmessage;
-      const total = 9_800_000;
-      const steps = UPDATE === "ready" ? 1 : 40;
-      send?.({ event: "Started", data: { contentLength: total } });
-      for (let i = 0; i < steps; i++) {
-        await wait(UPDATE === "ready" ? 0 : 500);
-        send?.({ event: "Progress", data: { chunkLength: total / steps } });
-      }
-      send?.({ event: "Finished" });
+      void checkUpdate(fake.prefs?.channel ?? "stable");
       return null;
-    }
     case "update_install":
-    case "update_ready":
+      return null;
+    case "take_new_mouse":
       return null;
     // `&portable` shows the portable copy.
     case "is_portable":

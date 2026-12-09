@@ -39,6 +39,14 @@ const SEMIBOLD: &[(&str, i32)] = &[
     ("Segoe UI Semibold", FW_SEMIBOLD.0 as i32),
     ("Segoe UI", FW_SEMIBOLD.0 as i32),
 ];
+/// The same in the Text optical size, which the app's window uses (and so the DPI pop-up).
+const REGULAR_TEXT: &[(&str, i32)] =
+    &[("Segoe UI Variable Text", FW_NORMAL.0 as i32), ("Segoe UI", FW_NORMAL.0 as i32)];
+const SEMIBOLD_TEXT: &[(&str, i32)] = &[
+    ("Segoe UI Variable Text Semibold", FW_SEMIBOLD.0 as i32),
+    ("Segoe UI Semibold", FW_SEMIBOLD.0 as i32),
+    ("Segoe UI", FW_SEMIBOLD.0 as i32),
+];
 
 /// Widths are measured at this size, where they're the design units of a 2048-unit em and GDI's
 /// rounding to whole pixels no longer shows.
@@ -51,6 +59,8 @@ const OVERSAMPLE: i32 = 3;
 pub struct Gdi {
     dc: HDC,
     fonts: HashMap<(i32, Face), HFONT>,
+    /// Segoe UI Variable's Text size rather than its Display size.
+    text: bool,
 }
 
 // The DC and fonts are only used by whoever owns the `Gdi`; GDI objects can move between threads.
@@ -59,16 +69,25 @@ unsafe impl Send for Gdi {}
 impl Gdi {
     pub fn new() -> Option<Self> {
         let dc = unsafe { CreateCompatibleDC(None) };
-        (!dc.is_invalid()).then(|| Self { dc, fonts: HashMap::new() })
+        (!dc.is_invalid()).then(|| Self { dc, fonts: HashMap::new(), text: false })
+    }
+
+    /// In Segoe UI Variable's Text size, as the app's window sets its text.
+    pub fn text() -> Option<Self> {
+        let mut g = Self::new()?;
+        g.text = true;
+        Some(g)
     }
 
     fn font(&mut self, px: i32, face: Face) -> HFONT {
         if let Some(f) = self.fonts.get(&(px, face)) {
             return *f;
         }
-        let candidates = match face {
-            Face::Regular => REGULAR,
-            Face::Semibold => SEMIBOLD,
+        let candidates = match (face, self.text) {
+            (Face::Regular, false) => REGULAR,
+            (Face::Semibold, false) => SEMIBOLD,
+            (Face::Regular, true) => REGULAR_TEXT,
+            (Face::Semibold, true) => SEMIBOLD_TEXT,
         };
         let mut chosen = None;
         for (i, (name, weight)) in candidates.iter().enumerate() {

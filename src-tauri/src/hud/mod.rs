@@ -15,7 +15,7 @@ pub mod model;
 #[cfg(windows)]
 pub mod text;
 #[cfg(windows)]
-mod window;
+pub(crate) mod window;
 
 use std::collections::HashSet;
 use std::sync::Arc;

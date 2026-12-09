@@ -37,7 +37,7 @@ const BLEED: f32 = 4.0;
 const MARGIN: f32 = 4.0;
 /// The browser draws text bolder than the share of each pixel it covers: about this power of it,
 /// fitted to the lab's text as Edge draws it.
-const TEXT_GAMMA: f32 = 2.1;
+pub(crate) const TEXT_GAMMA: f32 = 2.1;
 
 /// hrtz's emblem, from the brand SVG: the short stroke and the tall one, in a 10 px box.
 const EMBLEM: [&str; 2] = [
@@ -363,19 +363,19 @@ impl Bitmap {
 }
 
 /// A float canvas, premultiplied, 0 to 1.
-struct Canvas {
-    w: i32,
-    h: i32,
+pub(crate) struct Canvas {
+    pub(crate) w: i32,
+    pub(crate) h: i32,
     px: Vec<[f32; 4]>,
 }
 
 impl Canvas {
-    fn new(w: i32, h: i32) -> Self {
+    pub(crate) fn new(w: i32, h: i32) -> Self {
         Self { w, h, px: vec![[0.0; 4]; (w.max(0) * h.max(0)) as usize] }
     }
 
     /// Source-over at (x, y), the source scaled by `alpha`.
-    fn over(&mut self, x: i32, y: i32, src: &Canvas, alpha: f32) {
+    pub(crate) fn over(&mut self, x: i32, y: i32, src: &Canvas, alpha: f32) {
         for sy in 0..src.h {
             let ty = y + sy;
             if ty < 0 || ty >= self.h {
@@ -400,7 +400,7 @@ impl Canvas {
     }
 
     /// Paint `color` (straight RGB, 0-255) at `alpha` through a coverage mask at (x, y).
-    fn fill(&mut self, x: i32, y: i32, w: i32, mask: &[f32], color: [u8; 3], alpha: f32) {
+    pub(crate) fn fill(&mut self, x: i32, y: i32, w: i32, mask: &[f32], color: [u8; 3], alpha: f32) {
         let h = mask.len() as i32 / w.max(1);
         let rgb = color.map(|c| c as f32 / 255.0);
         for my in 0..h {
@@ -424,7 +424,7 @@ impl Canvas {
         }
     }
 
-    fn bitmap(&self) -> Bitmap {
+    pub(crate) fn bitmap(&self) -> Bitmap {
         let mut rgba = Vec::with_capacity(self.px.len() * 4);
         for p in &self.px {
             let a = p[3].clamp(0.0, 1.0);
@@ -438,7 +438,7 @@ impl Canvas {
 }
 
 /// A rounded rectangle's coverage, `w` x `h`, with antialiased corners.
-fn rounded(w: i32, h: i32, r: f32) -> Vec<f32> {
+pub(crate) fn rounded(w: i32, h: i32, r: f32) -> Vec<f32> {
     let r = r.min(w as f32 / 2.0).min(h as f32 / 2.0);
     let mut out = vec![0.0; (w * h) as usize];
     for y in 0..h {
@@ -455,7 +455,7 @@ fn rounded(w: i32, h: i32, r: f32) -> Vec<f32> {
 
 /// A separable Gaussian blur of `sigma` pixels, as CSS blurs a shadow. Each tap is the Gaussian's
 /// share of that whole pixel, which keeps small blurs (half a pixel) honest.
-fn blur(mask: &[f32], w: i32, h: i32, sigma: f32) -> Vec<f32> {
+pub(crate) fn blur(mask: &[f32], w: i32, h: i32, sigma: f32) -> Vec<f32> {
     let reach = (3.0 * sigma).ceil().max(1.0) as i32;
     let cdf = |x: f32| 0.5 * (1.0 + erf(x / (sigma * std::f32::consts::SQRT_2)));
     let weights: Vec<f32> = (-reach..=reach).map(|i| cdf(i as f32 + 0.5) - cdf(i as f32 - 0.5)).collect();
@@ -488,7 +488,7 @@ fn erf(x: f32) -> f32 {
 }
 
 /// The mask moved down by `dy` pixels.
-fn shifted(mask: &[f32], w: i32, dy: i32) -> Vec<f32> {
+pub(crate) fn shifted(mask: &[f32], w: i32, dy: i32) -> Vec<f32> {
     let mut out = vec![0.0; mask.len()];
     let skip = (dy.max(0) * w) as usize;
     if skip < mask.len() {
@@ -536,7 +536,7 @@ pub(crate) fn emblem() -> Vec<Vec<(f32, f32)>> {
 }
 
 /// A circle as a polygon fine enough for a dot.
-fn circle(cx: f32, cy: f32, r: f32) -> Vec<(f32, f32)> {
+pub(crate) fn circle(cx: f32, cy: f32, r: f32) -> Vec<(f32, f32)> {
     (0..48)
         .map(|i| {
             let a = i as f32 / 48.0 * std::f32::consts::TAU;

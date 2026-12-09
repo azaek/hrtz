@@ -33,6 +33,7 @@ import { Onboarding } from "./Onboarding";
 import { Switcher } from "./Switcher";
 import { WhatsNew } from "./WhatsNew";
 import { TitleBar } from "./TitleBar";
+import { hideSplash } from "./splash";
 import { SidebarFooter } from "./SidebarFooter";
 
 export type PageId = "sensor" | "buttons" | "profiles" | "battery" | "week" | "hud" | "lab" | "settings";
@@ -171,6 +172,10 @@ export default function App({ pages, start = "sensor" }: { pages?: Partial<Recor
   useEffect(() => {
     init().finally(() => setReady(true));
   }, []);
+  // Ready and drawn: the opening splash goes.
+  useEffect(() => {
+    if (ready) requestAnimationFrame(() => void hideSplash());
+  }, [ready]);
 
   // The battery log can be read without the mouse, and the HUD is set up without one.
   const needsDevice = page !== "settings" && page !== "battery" && page !== "hud";

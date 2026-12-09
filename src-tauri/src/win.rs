@@ -26,7 +26,7 @@ use windows::Win32::UI::Shell::{SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetF
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetForegroundWindow, GetIconInfo, GetWindow,
     GetWindowLongW, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, ICONINFO, IsWindowVisible,
-    SW_SHOWNOACTIVATE, ShowWindow, WS_EX_TOOLWINDOW,
+    WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, PCWSTR};
 
@@ -335,22 +335,6 @@ pub fn vendor_apps_running() -> Vec<&'static str> {
     found
 }
 
-/// Show a window without taking focus away from the game or app in front.
-pub fn show_no_activate(hwnd: isize) {
-    unsafe {
-        let _ = ShowWindow(HWND(hwnd as *mut _), SW_SHOWNOACTIVATE);
-    }
-}
-
-/// Hide a window shown with `show_no_activate`. The window library never saw that show, so its
-/// own hide thinks the window is already hidden and does nothing.
-pub fn hide(hwnd: isize) {
-    use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
-    unsafe {
-        let _ = ShowWindow(HWND(hwnd as *mut _), SW_HIDE);
-    }
-}
-
 /// The window is on screen: shown, and not minimised.
 pub fn window_up(hwnd: isize) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::IsIconic;
@@ -577,6 +561,16 @@ fn known_folder_path(path: &str) -> String {
 
 /// Whether the taskbar uses the light theme (Settings > Personalisation > Colours > Windows mode).
 pub fn taskbar_is_light() -> bool {
+    personalize_flag(windows::core::w!("SystemUsesLightTheme"))
+}
+
+/// Whether apps use the light theme (Settings > Personalisation > Colours > App mode), as the
+/// window's page sees it.
+pub fn apps_are_light() -> bool {
+    personalize_flag(windows::core::w!("AppsUseLightTheme"))
+}
+
+fn personalize_flag(name: windows::core::PCWSTR) -> bool {
     use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
     use windows::core::w;
     let mut value = 0u32;
@@ -585,7 +579,7 @@ pub fn taskbar_is_light() -> bool {
         RegGetValueW(
             HKEY_CURRENT_USER,
             w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
-            w!("SystemUsesLightTheme"),
+            name,
             RRF_RT_REG_DWORD,
             None,
             Some((&mut value as *mut u32).cast()),

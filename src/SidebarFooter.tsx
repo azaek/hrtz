@@ -16,12 +16,14 @@ const useStyles = makeStyles({
     marginTop: "auto",
   },
   // Ghost, in the nav rows' weight, its icon centred under theirs.
+  // It gives way to the GitHub button, and its label ends in "…" where a language's runs long.
   update: {
     paddingLeft: "14px",
     fontWeight: tokens.fontWeightRegular,
     color: tokens.colorNeutralForeground2,
     minWidth: 0,
   },
+  label: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   // In the text's colour: the accent only marks what's in use.
   spin: { backgroundColor: tokens.colorNeutralStroke2, color: tokens.colorNeutralForeground2 },
   // The soft marker What's new uses for something not seen yet.
@@ -31,6 +33,7 @@ const useStyles = makeStyles({
     marginLeft: tokens.spacingHorizontalS,
     borderRadius: tokens.borderRadiusCircular,
     backgroundColor: "var(--accent)",
+    flexShrink: 0,
   },
 });
 
@@ -61,11 +64,12 @@ export function SidebarFooter() {
           ? [t("Couldn't check"), <Warning16Regular />, state.reason]
           : state.status === "downloading"
             ? [
+                // The version only in the tooltip: an experimental one's is too long for the sidebar.
                 state.total
-                  ? t("Downloading {{version}} · {{percent}}%", { version: state.version, percent: num(Math.round((state.received / state.total) * 100)) })
-                  : t("Downloading {{version}}…", { version: state.version }),
+                  ? t("Downloading update · {{percent}}%", { percent: num(Math.round((state.received / state.total) * 100)) })
+                  : t("Downloading update…"),
                 <Spinner size="extra-tiny" spinner={{ className: s.spin }} />,
-                undefined,
+                t("Downloading {{version}}…", { version: state.version }),
               ]
             : state.status === "ready"
               ? [t("Restart to update"), <ArrowClockwise16Regular />, t("Installs {{version}} and restarts hrtz", { version: state.version })]
@@ -84,7 +88,7 @@ export function SidebarFooter() {
         disabled={waiting}
         onClick={() => (state.status === "ready" ? void install().catch((e: Error) => toast(e.message, "error")) : void check())}
       >
-        {label}
+        <span className={s.label}>{label}</span>
         {state.status === "ready" && <span aria-hidden className={s.dot} />}
       </Button>
       <IconButton appearance="subtle" icon={<GitHubMark />} label={t("hrtz on GitHub")} onClick={() => open(REPO_URL)} />

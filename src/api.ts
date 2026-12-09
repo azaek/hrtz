@@ -1,4 +1,4 @@
-import { Channel as IpcChannel, invoke } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { screen, type Speech } from "./i18n";
 
@@ -813,11 +813,15 @@ export const showMouse = (key: string | null) => {
   mouse = key;
 };
 
-/** One download event from an update, shaped as the updater plugin's own. */
-export type UpdateDownloadEvent =
-  | { event: "Started"; data: { contentLength?: number | null } }
-  | { event: "Progress"; data: { chunkLength: number } }
-  | { event: "Finished" };
+/** What the sidebar shows of updates (`updates.rs`). */
+export type UpdateState =
+  | { status: "idle" | "checking" | "current" }
+  | { status: "failed"; reason: string }
+  /** A newer version downloading in the background; `total` is null until the size is known. */
+  | { status: "downloading"; version: string; received: number; total: number | null }
+  /** Downloaded, waiting for the restart that installs it. */
+  | { status: "ready"; version: string }
+  | { status: "installing"; version: string };
 
 /** Asked once: it can't change while hrtz runs. */
 let portable: Promise<boolean> | undefined;
@@ -879,20 +883,16 @@ export const api = {
   openBackupsFolder: () => invoke<void>("open_backups_folder"),
   /** Windows' name and version, for a problem report: "Windows 11 24H2 (26100)". */
   windowsVersion: () => invoke<string>("windows_version"),
-  /** A downloaded update: a notification, and "Restart to update" in the tray menu. */
-  updateReady: (version: string) => invoke<void>("update_ready", { version }),
   /** This is the portable copy, which keeps its data beside it and updates itself in place. */
   isPortable: () => (portable ??= invoke<boolean>("is_portable").catch(() => false)),
-  /** The update check on a release channel: the newer version, or null. */
-  updateCheck: (channel: Channel) => invoke<string | null>("update_check", { channel }),
-  /** Downloads the version `updateCheck` found, its signature checked, with progress events. */
-  updateDownload: (onEvent: (e: UpdateDownloadEvent) => void) => {
-    const channel = new IpcChannel<UpdateDownloadEvent>();
-    channel.onmessage = onEvent;
-    return invoke<void>("update_download", { onEvent: channel });
-  },
+  /** What the sidebar shows of updates; `on.updateState` hears each change. */
+  updateState: () => invoke<UpdateState>("update_state"),
+  /** Check for updates on the channel in Settings, as asked: the result comes as a state. */
+  updateCheck: () => invoke<void>("update_check"),
   /** Saves what Quit would, installs the downloaded version and restarts into it. */
   updateInstall: () => invoke<void>("update_install"),
+  /** The mouse hrtz met for the first time since this was last asked, if any. */
+  takeNewMouse: () => invoke<string | null>("take_new_mouse"),
   runningApps: () => invoke<RunningApp[]>("running_apps"),
   appIcon: (path: string) => invoke<string | null>("app_icon", { path }),
   /** Games installed through Steam, Epic and Riot. */
@@ -953,13 +953,12 @@ export const on = {
   prefs: (f: (p: Prefs) => void) => listen<Prefs>("prefs", (e) => f(e.payload)),
   mice: (f: (m: KnownMouse[]) => void) => listen<KnownMouse[]>("mice", (e) => f(e.payload)),
   /** A mouse hrtz never met connected (its key). */
-  mouseNew: (f: (key: string) => void) => listen<string>("mouse-new", (e) => f(e.payload)),
+  mouseNew: (f: () => void) => listen("mouse-new", () => f()),
   status: (f: (s: AppStatus) => void) => listen<AppStatus>("app-status", (e) => f(e.payload)),
   meter: (f: (s: MeterSample) => void) => listen<MeterSample>("meter", (e) => f(e.payload)),
   /** hrtz saved a backup by itself (meeting a mouse, factory settings). */
   backups: (f: () => void) => listen("backups", () => f()),
-  /** The tray's "Restart to update". */
-  updateInstall: (f: () => void) => listen("update-install", () => f()),
+  updateState: (f: (s: UpdateState) => void) => listen<UpdateState>("update-state", (e) => f(e.payload)),
   /** Game mode's screen closed. */
   captureClosed: (f: (why: CaptureClosed) => void) => listen<CaptureClosed>("capture-closed", (e) => f(e.payload)),
   captureInput: (f: (kind: CaptureInput) => void) => listen<CaptureInput>("capture-input", (e) => f(e.payload)),

@@ -1,0 +1,108 @@
+/* The opening splash (index.html): the emblem on Mica while the page loads, so the window never
+   shows half drawn. Its halves come together at the seam, then it breathes until the app is ready;
+   src/splash.ts takes it away. Linked from index.html (the build puts it in the page's stylesheet,
+   which loads before the first paint), not inline: an inline <style> gets a nonce from Tauri, and a
+   nonce turns off 'unsafe-inline' for the styles Fluent adds as it runs. Picked in the splash lab
+   (DECISIONS.md, 2026-12-08). */
+
+/* The app stays hidden under it. Should the page never say it's ready, both give way after 8 s. */
+html.splash body > :not(#splash) {
+  opacity: 0;
+  animation: splash-late 200ms ease-out 8s forwards;
+}
+
+#splash {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: grid;
+  place-items: center;
+  color: #242424;
+  animation: splash-late-out 200ms ease-out 8s forwards;
+}
+
+@media (prefers-color-scheme: dark) {
+  #splash {
+    color: #fff;
+  }
+}
+
+/* 72 px tall; the emblem is 226 x 247. */
+#splash .mark {
+  position: relative;
+  width: 65.88px;
+  height: 72px;
+}
+
+#splash .stage {
+  position: absolute;
+  inset: 0;
+  animation: splash-breathe 650ms ease-in-out 260ms infinite alternate;
+}
+
+#splash svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+#splash .left {
+  animation: splash-left 260ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+#splash .right {
+  animation: splash-right 260ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+@keyframes splash-left {
+  from {
+    transform: translateX(-10.54px) scale(0.96);
+    opacity: 0;
+  }
+}
+
+@keyframes splash-right {
+  from {
+    transform: translateX(10.54px) scale(0.96);
+    opacity: 0;
+  }
+}
+
+@keyframes splash-breathe {
+  to {
+    transform: scale(0.94);
+  }
+}
+
+@keyframes splash-late {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes splash-late-out {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+/* Windows' animation effects off: it only fades in. */
+@media (prefers-reduced-motion: reduce) {
+  #splash .left,
+  #splash .right {
+    animation: splash-fade-in 150ms ease-out both;
+  }
+
+  #splash .stage {
+    animation: none;
+  }
+
+  @keyframes splash-fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+}
