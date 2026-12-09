@@ -14,6 +14,9 @@ Notes for the next version go under `## Unreleased`. Releasing it gives that hea
 - ATK's second-generation X1, F1, U2 and Z1 mice now show the names they're sold under, such as X1 V2 Ultimate, where hrtz said X1 Ultimate 2.0.
 - ATK's X1 V2 mice show ATK's own picture of them, in black, metal red or metal silver: the X1 V2 Ultimate, Ultimate +, Ultimate Silent, Ultra Max, EXTREME and EXTREME +, and the X1 EXTREME GT, X1 SE NK, X1 S NK (PAW3950 Ultra) and X1 MAG, which share its shape.
 
+### Fixed
+- A Zaopin mouse's battery level no longer jumps up when you plug in its cable. On the charger it now rises at about the pace the battery really charges, where it used to run 20% or more ahead and drop back once unplugged.
+
 ## 0.6.3 — 2026-12-07
 
 ### Fixed
