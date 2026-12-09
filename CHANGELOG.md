@@ -4,7 +4,7 @@ Newest first. Each version lists what's **New**, **Improved** and **Fixed**. The
 
 Notes for the next version go under `## Unreleased`. Releasing it gives that heading the version and the day's date: `## 0.2.0 — 2026-11-02`.
 
-## Unreleased
+## 0.7.0 — 2026-12-09
 
 ### Improved
 - hrtz takes much less memory in the tray: about 10 MB, down from about 155 MB. Closing the window now closes its web view too, and started with Windows, hrtz doesn't load one until you open it. Updates are still checked and downloaded in the background.
