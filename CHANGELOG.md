@@ -4,6 +4,11 @@ Newest first. Each version lists what's **New**, **Improved** and **Fixed**. The
 
 Notes for the next version go under `## Unreleased`. Releasing it gives that heading the version and the day's date: `## 0.2.0 — 2026-11-02`.
 
+## Unreleased
+
+### Fixed
+- Longer translations are no longer cut off in the sidebar's connection line or under the figures on Your week: they wrap to a second line. Labels on the Buttons page's tiles stay centred when they wrap, and the Z2 and Z2 MAX pictures no longer show a faint square behind them. Thanks to @elist-exe for the reports.
+
 ## 0.7.0 — 2026-12-09
 
 ### Improved

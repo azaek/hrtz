@@ -82,8 +82,18 @@ const useStyles = makeStyles({
     borderLeftColor: "transparent",
   },
   rateIdle: { backgroundColor: tokens.colorSubtleBackgroundHover, color: tokens.colorNeutralForeground2 },
-  linkState: { display: "flex", alignItems: "center", gap: tokens.spacingHorizontalS, color: tokens.colorNeutralForeground3, minWidth: 0 },
-  dot: { width: "8px", height: "8px", borderRadius: tokens.borderRadiusCircular, backgroundColor: tokens.colorNeutralForeground4, flexShrink: 0 },
+  // Up to two lines, so a longer translation ("Asleep · move to wake") isn't cut off; the dot
+  // stays level with the first.
+  linkState: { display: "flex", alignItems: "flex-start", gap: tokens.spacingHorizontalS, color: tokens.colorNeutralForeground3, minWidth: 0 },
+  linkText: { display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" },
+  dot: {
+    width: "8px",
+    height: "8px",
+    marginTop: `calc((${tokens.lineHeightBase200} - 8px) / 2)`,
+    borderRadius: tokens.borderRadiusCircular,
+    backgroundColor: tokens.colorNeutralForeground4,
+    flexShrink: 0,
+  },
   dotOk: { backgroundColor: tokens.colorPaletteGreenForeground1 },
   dotWarn: { backgroundColor: tokens.colorPaletteMarigoldForeground1 },
   battery: { display: "flex", flexDirection: "column", gap: tokens.spacingVerticalXS, marginTop: tokens.spacingVerticalM },
@@ -180,7 +190,7 @@ function MouseCard({ d, ...rest }: { d: DeviceState | null } & ComponentProps<"d
         </div>
         <div className={s.linkState}>
           <span className={mergeClasses(s.dot, tone === "ok" && s.dotOk, tone === "warn" && s.dotWarn)} aria-hidden />
-          <Caption1 className={s.model}>{text}</Caption1>
+          <Caption1 className={s.linkText}>{text}</Caption1>
         </div>
         {b && d && (
           <div className={s.battery}>
