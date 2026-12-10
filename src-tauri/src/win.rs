@@ -311,19 +311,32 @@ pub fn encode_png(w: u32, h: u32, rgba: &[u8]) -> Option<Vec<u8>> {
 /// disables status reports when minimised); G HUB edits the same onboard profiles, or takes the
 /// mouse over (host mode).
 pub fn vendor_apps_running() -> Vec<&'static str> {
-    let mut found = Vec::new();
+    let exes = running_exes();
+    let mut found: Vec<&'static str> = VENDOR_APPS
+        .iter()
+        .filter(|(_, name)| exes.iter().any(|e| e.eq_ignore_ascii_case(name)))
+        .map(|(family, _)| *family)
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
+/// Whether a process by this exe's name is running.
+pub fn exe_running(name: &str) -> bool {
+    running_exes().iter().any(|e| e.eq_ignore_ascii_case(name))
+}
+
+/// The exe names of the processes running now.
+fn running_exes() -> Vec<String> {
+    let mut exes = Vec::new();
     unsafe {
-        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return found };
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return exes };
         let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
         if Process32FirstW(snap, &mut e).is_ok() {
             loop {
                 let end = e.szExeFile.iter().position(|c| *c == 0).unwrap_or(e.szExeFile.len());
-                let exe = String::from_utf16_lossy(&e.szExeFile[..end]);
-                for (family, name) in VENDOR_APPS {
-                    if exe.eq_ignore_ascii_case(name) && !found.contains(&family) {
-                        found.push(family);
-                    }
-                }
+                exes.push(String::from_utf16_lossy(&e.szExeFile[..end]));
                 if Process32NextW(snap, &mut e).is_err() {
                     break;
                 }
@@ -331,8 +344,7 @@ pub fn vendor_apps_running() -> Vec<&'static str> {
         }
         let _ = CloseHandle(snap);
     }
-    found.sort_unstable();
-    found
+    exes
 }
 
 /// The window is on screen: shown, and not minimised.

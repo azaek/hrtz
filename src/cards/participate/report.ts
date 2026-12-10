@@ -575,7 +575,8 @@ const each = (report: Json, f: (c: Json) => Json): Json => ({ ...report, connect
  * 1. what hrtz can work out again from the rest (the lines, each memory's reading a piece at a
  *    time, a known model's capabilities and decoded settings);
  * 2. then the report descriptors Windows gave;
- * 3. then each question as sent and answered, and the rest of what Windows knows.
+ * 3. then each question as sent and answered (a Holtek mouse's answers kept whole too), and the
+ *    rest of what Windows knows.
  * The memory, who the mouse is, what was measured, tried and confirmed are kept to the last.
  */
 const SMALLER: ((report: Json) => Json)[] = [
@@ -591,7 +592,7 @@ const SMALLER: ((report: Json) => Json)[] = [
       if (!inspection) return c;
       return { ...c, inspection: { ...inspection, interfaces: ((inspection.interfaces as Json[] | undefined) ?? []).map((i) => without(i, "reportDescriptor")) } };
     }),
-  (r) => each(r, (c) => ({ ...without(c, "inspection"), ...(c.read ? { read: without(c.read, "asked") } : {}) })),
+  (r) => each(r, (c) => ({ ...without(c, "inspection"), ...(c.read ? { read: without(c.read, "asked", "named", "oddAnswers") } : {}) })),
 ];
 
 /** A link GitHub still opens. Tried signed out, 2026-11-14: it took links of 6,575 characters and

@@ -4,14 +4,16 @@
 //! nothing written, so the report has what adding it takes.
 //!
 //! The channel is a vendor collection (usage page 0xFFA0, usage 1) with a 16-byte feature report 2.
-//! What it says, from OpenMouse's notes on the Redragon M612 and M724 (mouse-protocol's
-//! `docs/redragon-m612-testing.md`, `docs/redragon-m724-testing.md`):
+//! A read is report 2 set as `02 F2 addrLo addrHi len 00 00 00`, then got: its data is from byte 8,
+//! up to 8 bytes. That's how Medion's app for the P20 reads every setting back (its `hid.exe`, read
+//! but never run), and how OpenMouse read the Redragon M612 (mouse-protocol's
+//! `docs/redragon-m612-testing.md`), whose answers' first 8 bytes were `02 08 addrLo 32+addrHi len
+//! 00 FA FA`. Medion's app never looks at those 8 bytes, so they're kept for the report, not trusted.
 //!
-//! - Report 2 got with nothing asked first is its header, `02 08 … FA FA`: it's there.
-//! - A read is report 2 set as `02 F2 addrLo addrHi len`, then got: `02 08 addrLo 32+addrHi len 00 FA FA`
-//!   and `len` bytes, up to 8.
-//! - A write (`F3`) is made inside a session (`F5 00` … `F5 01`), and a session left open hangs the
-//!   mouse until it's plugged in again. hrtz writes nothing to these mice.
+//! Medion's app reads inside a session (`F5 00` … `F5 01`, with 100 ms after each), as it writes. A
+//! session left open hangs the mouse until it's plugged in again (OpenMouse's M724 notes), so hrtz
+//! reads without one first, opens one only when the mouse doesn't answer, and always closes it.
+//! Writes (`F3`), and the `F1` that keeps them, are never sent.
 
 use std::time::{Duration, Instant};
 
@@ -29,22 +31,51 @@ const REPORT_ID: u8 = 2;
 /// Report 2 with its ID in front: the descriptor's 15 bytes and one.
 const REPORT_LEN: usize = 16;
 const READ: u8 = 0xF2;
-/// The second byte of every answer.
-const ANSWER: u8 = 0x08;
-/// The last two bytes of every answer's header.
-const MARK: [u8; 2] = [0xFA, 0xFA];
-/// The header before an answer's data.
+const SESSION: u8 = 0xF5;
+/// The answer's first 8 bytes, before its data.
 const HEADER: usize = 8;
 /// The most one read gives: the rest of the report.
 const CHUNK: usize = REPORT_LEN - HEADER;
-/// How much memory is read: the M612 keeps its five profiles' settings below 0x3C2.
-pub const MEMORY: usize = 0x400;
-/// How long after asking the answer is got, and how many times it's got again when it isn't the
-/// answer yet.
+/// How much memory is read: the P20's settings and lighting, up to its macros (`0x478`), which can
+/// hold what its owner types and aren't read.
+pub const MEMORY: usize = 0x478;
+/// Where the polling rate is kept, as 1000 / Hz: it's always one of these, so it tells whether the
+/// mouse answers reads.
+const POLLING_AT: u16 = 0x32;
+const POLLING_CODES: [u8; 4] = [1, 2, 4, 8];
+/// How long after asking the answer is got.
 const WAIT: Duration = Duration::from_millis(4);
-const TRIES: usize = 3;
+/// How long Medion's app waits after opening or closing a session.
+const SESSION_WAIT: Duration = Duration::from_millis(100);
+/// Where each of the P20's five profiles starts.
+const PROFILES: [u16; 5] = [0x40, 0x100, 0x1B0, 0x260, 0x310];
+/// How many answers whose first 8 bytes aren't as the M612's are kept for the report.
+const ODD_KEPT: usize = 8;
 /// How much memory is read between two words on how far it is.
 const TOLD_EVERY: usize = 128;
+
+/// Reads Medion's app makes, each as it makes it (where and how long), read before the rest of its
+/// memory with each answer kept whole: what's kept outside the profiles, and the first profile's
+/// current DPI stage, seven stages, nine buttons and two bytes the app writes on a timer. The
+/// other profiles are read with the rest of the memory.
+fn named() -> Vec<(String, u16, usize)> {
+    let mut reads = vec![
+        ("profile".to_string(), 0x2C, 1),
+        ("liftOffAndAngleSnap".to_string(), 0x2A, 1),
+        ("polling".to_string(), POLLING_AT, 6),
+        ("polling2".to_string(), 0x38, 4),
+        ("unknown3E".to_string(), 0x3E, 2),
+        ("lightingEffect".to_string(), 0x446, 1),
+        ("lighting471".to_string(), 0x471, 1),
+    ];
+    reads.extend((0..6).map(|i| (format!("lighting{i}"), 0x448 + 8 * i, 8)));
+    let base = PROFILES[0];
+    reads.push(("p0.stage".to_string(), base + 2, 1));
+    reads.extend((0..7).map(|n| (format!("p0.stage{n}"), base + 4 + 6 * n, 5)));
+    reads.extend((0..9).map(|b| (format!("p0.button{b}"), base + 0x42 + 4 * b, 4)));
+    reads.push(("p0.unknownAA".to_string(), base + 0xAA, 2));
+    reads
+}
 
 /// The channel's two ways of talking: feature reports out and in.
 pub trait Features: Send {
@@ -142,7 +173,15 @@ impl Finder for HidFinder {
 
     fn read_only(&mut self, progress: &mut dyn FnMut(usize, usize)) -> Result<Value> {
         let (mut dev, _) = self.open()?;
-        read(&mut dev, progress)
+        // Medion's `hid.exe` writes to the P20 on a timer: running, its answers and hrtz's could
+        // cross. Noted for the report.
+        #[cfg(windows)]
+        let medion = crate::win::exe_running("hid.exe");
+        #[cfg(not(windows))]
+        let medion = false;
+        let mut v = read(&mut dev, progress)?;
+        v["medionAppRunning"] = json!(medion);
+        Ok(v)
     }
 }
 
@@ -175,7 +214,7 @@ fn hex(r: &[u8]) -> String {
     r.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(" ")
 }
 
-/// Report 2 as got: its header, or an answer.
+/// Report 2 as got.
 fn get(link: &mut dyn Features) -> Result<[u8; REPORT_LEN]> {
     let mut buf = [0u8; REPORT_LEN];
     buf[0] = REPORT_ID;
@@ -186,91 +225,152 @@ fn get(link: &mut dyn Features) -> Result<[u8; REPORT_LEN]> {
     Ok(buf)
 }
 
-/// Whether `r` is the answer to a read of `len` bytes at `at`.
-fn answers(r: &[u8; REPORT_LEN], at: u16, len: usize) -> bool {
-    let [lo, hi] = at.to_le_bytes();
-    r[0] == REPORT_ID
-        && r[1] == ANSWER
-        && r[2] == lo
-        && r[3] == hi.wrapping_add(0x20)
-        && r[4] as usize == len
-        && r[6..8] == MARK
+/// A command on report 2: its byte, then `args`, the rest zero.
+fn command(cmd: u8, args: &[u8]) -> [u8; REPORT_LEN] {
+    let mut r = [0u8; REPORT_LEN];
+    r[0] = REPORT_ID;
+    r[1] = cmd;
+    r[2..2 + args.len()].copy_from_slice(args);
+    r
 }
 
-/// `len` bytes of its memory at `at`, and what was said for them.
-fn read_at(link: &mut dyn Features, at: u16, len: usize) -> Result<(Vec<u8>, [u8; REPORT_LEN], [u8; REPORT_LEN])> {
-    let mut ask = [0u8; REPORT_LEN];
+/// `len` bytes at `at`, asked once and got once, as Medion's app does: the answer whole.
+fn ask(link: &mut dyn Features, at: u16, len: usize) -> Result<[u8; REPORT_LEN]> {
     let [lo, hi] = at.to_le_bytes();
-    ask[..5].copy_from_slice(&[REPORT_ID, READ, lo, hi, len as u8]);
-    link.set(&ask).with_context(|| format!("asking for 0x{at:04X}"))?;
-    let mut got = [0u8; REPORT_LEN];
-    for _ in 0..TRIES {
-        std::thread::sleep(WAIT);
-        got = get(link).with_context(|| format!("getting 0x{at:04X}"))?;
-        if answers(&got, at, len) {
-            return Ok((got[HEADER..HEADER + len].to_vec(), ask, got));
-        }
-    }
-    Err(anyhow!("At 0x{at:04X} it answered {} instead", hex(&got)))
+    link.set(&command(READ, &[lo, hi, len as u8])).with_context(|| format!("asking for 0x{at:04X}"))?;
+    std::thread::sleep(WAIT);
+    get(link).with_context(|| format!("getting 0x{at:04X}"))
 }
 
-/// Read the mouse on `link`: whether it's there (its header), then its memory as far as it gives it.
-/// Every report sent asks for a read: nothing is written.
+/// Whether an answer's first 8 bytes are as the M612's were for a read of `len` bytes at `at`.
+fn as_the_m612s(r: &[u8; REPORT_LEN], at: u16, len: usize) -> bool {
+    let [lo, hi] = at.to_le_bytes();
+    r[1] == 0x08 && r[2] == lo && r[3] == hi.wrapping_add(0x20) && r[4] as usize == len && r[6..8] == [0xFA, 0xFA]
+}
+
+/// Whether the polling rate read back as one: the mouse answers reads.
+fn answers(link: &mut dyn Features, asked: &mut Vec<Value>, what: &str) -> Result<bool> {
+    let r = ask(link, POLLING_AT, 6)?;
+    asked.push(json!({ "what": what, "at": POLLING_AT, "len": 6, "got": hex(&r) }));
+    Ok(POLLING_CODES.contains(&r[HEADER]))
+}
+
+/// What a read found.
+struct Found {
+    answered: bool,
+    session: bool,
+    /// Medion's own reads, each answer whole, by what each is.
+    named: serde_json::Map<String, Value>,
+    memory: Vec<u8>,
+    /// How many memory reads' first 8 bytes were as the M612's.
+    as_m612: usize,
+    /// The first few that weren't, each answer whole.
+    odd: Vec<Value>,
+    stopped: Option<String>,
+}
+
+/// Read the mouse on `link`: whether it answers reads (inside Medion's session if only there),
+/// Medion's own reads, then its memory up to its macros. Nothing but reads and that session is
+/// sent, and a session opened is always closed.
 pub(crate) fn read(link: &mut dyn Features, progress: &mut dyn FnMut(usize, usize)) -> Result<Value> {
     let mut asked = Vec::new();
+    // Got with nothing asked: the M612 and M724 answer with a header. Kept for the report only.
     let at = Instant::now();
     let hello = get(link);
-    let there = hello.as_ref().is_ok_and(|r| r[1] == ANSWER && r[6..8] == MARK);
     asked.push(json!({
         "what": "header",
-        "sent": null,
         "got": hello.as_ref().ok().map(|r| hex(r)),
         "error": hello.as_ref().err().map(|e| format!("{e:#}")),
         "ms": at.elapsed().as_millis() as u64,
     }));
 
-    let mut memory = Vec::with_capacity(MEMORY);
-    let mut stopped = None;
-    if there {
-        progress(0, MEMORY);
-        while memory.len() < MEMORY {
-            let at = memory.len();
-            let len = CHUNK.min(MEMORY - at);
-            match read_at(link, at as u16, len) {
-                Ok((data, ask, got)) => {
-                    // The first read as said, for the report.
-                    if at == 0 {
-                        asked.push(json!({ "what": "read", "sent": hex(&ask), "got": hex(&got) }));
-                    }
-                    memory.extend(data);
-                }
-                Err(e) => {
-                    stopped = Some(format!("{e:#}"));
-                    break;
-                }
-            }
-            if memory.len().is_multiple_of(TOLD_EVERY) || memory.len() == MEMORY {
-                progress(memory.len(), MEMORY);
-            }
-        }
-    } else {
-        stopped = Some("It didn't answer as Holtek's mice do.".to_string());
+    let mut found = Found {
+        answered: false,
+        session: false,
+        named: serde_json::Map::new(),
+        memory: Vec::new(),
+        as_m612: 0,
+        odd: Vec::new(),
+        stopped: None,
+    };
+    if let Err(e) = read_inside(link, &mut asked, &mut found, progress) {
+        found.stopped = Some(format!("{e:#}"));
     }
+    if found.session {
+        let closed = link.set(&command(SESSION, &[1]));
+        asked.push(json!({ "what": "closeSession", "error": closed.err().map(|e| format!("{e:#}")) }));
+        std::thread::sleep(SESSION_WAIT);
+    }
+    if !found.answered && found.stopped.is_none() {
+        found.stopped = Some("It didn't answer reads as Holtek's mice do.".to_string());
+    }
+    // Memory that didn't come as answers isn't its memory.
+    let memory = if found.answered { found.memory } else { Vec::new() };
 
     Ok(json!({
         "protocol": "holtek",
-        "answered": there,
+        "answered": found.answered,
+        "session": found.session,
         "asleep": false,
         "wired": true,
         "answeredAs": null,
         "asked": asked,
+        "named": found.named,
         "memoryWanted": MEMORY,
         "memorySize": memory.len(),
         "memory": base64::engine::general_purpose::STANDARD.encode(&memory),
-        "stopped": stopped,
+        "answersAsM612": found.as_m612,
+        "oddAnswers": found.odd,
+        "stopped": found.stopped,
         "fellAsleep": false,
         "picture": null,
     }))
+}
+
+/// The reading, past the header: `found.session` says whether a session was opened, for the caller
+/// to close whatever happened here.
+fn read_inside(
+    link: &mut dyn Features,
+    asked: &mut Vec<Value>,
+    found: &mut Found,
+    progress: &mut dyn FnMut(usize, usize),
+) -> Result<()> {
+    found.answered = answers(link, asked, "polling")?;
+    if !found.answered {
+        // Medion's app reads inside a session: one is opened, as it opens one.
+        found.session = true;
+        link.set(&command(SESSION, &[0])).context("opening a session")?;
+        std::thread::sleep(SESSION_WAIT);
+        asked.push(json!({ "what": "openSession" }));
+        found.answered = answers(link, asked, "pollingInSession")?;
+    }
+
+    // Medion's own reads, each answer whole: even from a mouse that didn't answer as expected,
+    // they show how it answers.
+    for (what, at, len) in named() {
+        let r = ask(link, at, len)?;
+        found.named.insert(what, json!(hex(&r)));
+    }
+    if !found.answered {
+        return Ok(());
+    }
+
+    progress(0, MEMORY);
+    while found.memory.len() < MEMORY {
+        let at = found.memory.len();
+        let len = CHUNK.min(MEMORY - at);
+        let r = ask(link, at as u16, len)?;
+        if as_the_m612s(&r, at as u16, len) {
+            found.as_m612 += 1;
+        } else if found.odd.len() < ODD_KEPT {
+            found.odd.push(json!({ "at": at, "len": len, "got": hex(&r) }));
+        }
+        found.memory.extend_from_slice(&r[HEADER..HEADER + len]);
+        if found.memory.len().is_multiple_of(TOLD_EVERY) || found.memory.len() == MEMORY {
+            progress(found.memory.len(), MEMORY);
+        }
+    }
+    Ok(())
 }
 
 /// Simulated Holtek mice: for the tests, and beside the real mice in a dev build
@@ -283,37 +383,57 @@ pub mod sim {
     use parking_lot::Mutex;
     use serde_json::Value;
 
-    use super::{ANSWER, Features, MARK, MEMORY, READ, REPORT_ID, REPORT_LEN};
+    use super::{MEMORY, POLLING_AT, READ, REPORT_ID, REPORT_LEN, SESSION};
     use crate::mice::{Board, DeviceState, Driver, Family, Finder};
 
-    /// A Holtek mouse as OpenMouse's notes describe it: its header when nothing was asked (with an
-    /// offset that goes up each time, as the M724's does), its memory when a read was. One that
-    /// doesn't answer reads (`reads: false`) gives the header for those too.
+    /// A Holtek mouse: its header when nothing was asked (with an offset that goes up each time,
+    /// as the M724's does), its memory when a read was, answered as the M612 answered.
     pub struct Sim {
         pub memory: Vec<u8>,
-        reads: bool,
-        asked: Option<(u16, usize)>,
-        offset: u8,
+        /// It answers reads; only inside a session, with `needs_session`.
+        pub reads: bool,
+        pub needs_session: bool,
+        /// A session is open.
+        pub open: bool,
+        /// Its connection fails after this many reports set.
+        pub fails_after: Option<usize>,
+        pub(super) asked: Option<(u16, usize)>,
+        pub(super) offset: u8,
         /// Every report set, as sent.
         pub sent: Vec<Vec<u8>>,
     }
 
     impl Sim {
         pub fn new(reads: bool) -> Self {
-            let memory = (0..MEMORY + 0x100).map(|i| (i * 7 % 251) as u8).collect();
-            Self { memory, reads, asked: None, offset: 0, sent: Vec::new() }
+            let mut memory: Vec<u8> = (0..MEMORY + 0x100).map(|i| (i * 7 % 251) as u8).collect();
+            // 500 Hz, as Medion's app sets it out of the box.
+            memory[POLLING_AT as usize] = 2;
+            Self {
+                memory,
+                reads,
+                needs_session: false,
+                open: false,
+                fails_after: None,
+                asked: None,
+                offset: 0,
+                sent: Vec::new(),
+            }
         }
     }
 
-    impl Features for Sim {
+    impl super::Features for Sim {
         fn set(&mut self, report: &[u8]) -> Result<()> {
             assert_eq!(report.len(), REPORT_LEN, "report 2 is set whole");
+            if self.fails_after.is_some_and(|n| self.sent.len() >= n) {
+                bail!("the device was unplugged");
+            }
             self.sent.push(report.to_vec());
             match report[1] {
-                READ if self.reads => {
+                READ if self.reads && (self.open || !self.needs_session) => {
                     self.asked = Some((u16::from_le_bytes([report[2], report[3]]), report[4] as usize))
                 }
                 READ => {}
+                SESSION => self.open = report[2] == 0,
                 // It STALLs what it doesn't know.
                 _ => bail!("stalled"),
             }
@@ -326,11 +446,11 @@ pub mod sim {
             match self.asked.take() {
                 Some((at, len)) => {
                     let [lo, hi] = at.to_le_bytes();
-                    buf[1..8].copy_from_slice(&[ANSWER, lo, hi + 0x20, len as u8, 0, MARK[0], MARK[1]]);
+                    buf[1..8].copy_from_slice(&[0x08, lo, hi + 0x20, len as u8, 0, 0xFA, 0xFA]);
                     buf[8..8 + len].copy_from_slice(&self.memory[at as usize..at as usize + len]);
                 }
                 None => {
-                    buf[1..8].copy_from_slice(&[ANSWER, self.offset, 0, 0, 0, MARK[0], MARK[1]]);
+                    buf[1..8].copy_from_slice(&[0x08, self.offset, 0, 0, 0, 0xFA, 0xFA]);
                     self.offset = self.offset.wrapping_add(8);
                 }
             }
@@ -402,44 +522,81 @@ mod tests {
         base64::engine::general_purpose::STANDARD.decode(v["memory"].as_str().unwrap()).unwrap()
     }
 
+    /// The commands sent, by their byte: every one a read, a session's opening or its closing.
+    fn commands(m: &Sim) -> Vec<(u8, u8)> {
+        m.sent.iter().map(|r| (r[1], if r[1] == SESSION { r[2] } else { 0 })).collect()
+    }
+
     #[test]
-    fn a_mouse_that_answers_reads_gives_its_memory() {
+    fn a_mouse_that_answers_reads_gives_its_settings_and_memory() {
         let mut m = Sim::new(true);
         let mut told = Vec::new();
         let v = read(&mut m, &mut |done, total| told.push((done, total))).unwrap();
+        assert_eq!(v["answered"], true);
+        assert_eq!(v["session"], false);
+        assert!(v["stopped"].is_null(), "{}", v["stopped"]);
         assert_eq!(memory_of(&v), m.memory[..MEMORY]);
         assert_eq!(v["memorySize"], MEMORY);
-        assert!(v["stopped"].is_null());
+        assert_eq!(v["answersAsM612"], MEMORY / CHUNK);
+        assert_eq!(v["oddAnswers"].as_array().unwrap().len(), 0);
         assert_eq!(told.first(), Some(&(0, MEMORY)));
         assert_eq!(told.last(), Some(&(MEMORY, MEMORY)));
-        assert_eq!(v["asked"][1]["sent"], "02 F2 00 00 08 00 00 00 00 00 00 00 00 00 00 00");
+        // Medion's reads, each answer whole: profile 0's first stage, as its app asks for it.
+        assert!(v["named"]["p0.stage0"].as_str().unwrap().starts_with("02 08 44 20 05 00 FA FA"));
+        assert!(commands(&m).iter().all(|&(c, _)| c == READ), "nothing but reads, and no session");
     }
 
     #[test]
-    fn nothing_but_reads_is_sent() {
+    fn its_macros_arent_read() {
         let mut m = Sim::new(true);
         read(&mut m, &mut |_, _| {}).unwrap();
-        assert_eq!(m.sent.len(), MEMORY / CHUNK);
-        assert!(m.sent.iter().all(|r| r[0] == REPORT_ID && r[1] == READ && r[5..].iter().all(|&b| b == 0)));
+        let farthest = m.sent.iter().map(|r| u16::from_le_bytes([r[2], r[3]]) as usize + r[4] as usize).max().unwrap();
+        assert!(farthest <= 0x478, "read up to 0x{farthest:X}");
     }
 
     #[test]
-    fn a_mouse_that_doesnt_answer_reads_stops_at_the_first() {
+    fn a_session_is_opened_only_when_reads_need_one_and_then_closed() {
+        let mut m = Sim { needs_session: true, ..Sim::new(true) };
+        let v = read(&mut m, &mut |_, _| {}).unwrap();
+        assert_eq!(v["answered"], true);
+        assert_eq!(v["session"], true);
+        assert_eq!(memory_of(&v), m.memory[..MEMORY]);
+        let c = commands(&m);
+        assert_eq!(c[0], (READ, 0), "a read without a session first");
+        assert_eq!(c[1], (SESSION, 0));
+        assert_eq!(c.last(), Some(&(SESSION, 1)));
+        assert!(!m.open);
+        assert!(c[2..c.len() - 1].iter().all(|&(cmd, _)| cmd == READ));
+    }
+
+    #[test]
+    fn a_mouse_that_doesnt_answer_reads_is_left_as_it_was() {
         let mut m = Sim::new(false);
         let v = read(&mut m, &mut |_, _| {}).unwrap();
+        assert_eq!(v["answered"], false);
         assert_eq!(v["memorySize"], 0);
-        assert!(v["stopped"].as_str().unwrap().starts_with("At 0x0000 it answered 02 08"), "{}", v["stopped"]);
-        assert!(v["asked"][0]["got"].as_str().unwrap().ends_with("FA FA 00 00 00 00 00 00 00 00"));
-        assert_eq!(m.sent.len(), 1, "one read asked, and no more");
+        assert_eq!(v["stopped"], "It didn't answer reads as Holtek's mice do.");
+        // Medion's reads still went, so the report shows how it answers.
+        assert_eq!(v["named"].as_object().unwrap().len(), named().len());
+        assert_eq!(commands(&m).last(), Some(&(SESSION, 1)), "the session it opened is closed");
+        assert!(!m.open);
     }
 
     #[test]
-    fn a_mouse_that_isnt_one_is_asked_nothing() {
+    fn a_session_is_closed_when_the_reading_fails() {
+        let mut m = Sim { needs_session: true, fails_after: Some(20), ..Sim::new(true) };
+        let v = read(&mut m, &mut |_, _| {}).unwrap();
+        assert!(v["stopped"].as_str().unwrap().contains("unplugged"), "{}", v["stopped"]);
+        assert_eq!(v["asked"].as_array().unwrap().last().unwrap()["what"], "closeSession");
+    }
+
+    #[test]
+    fn a_mouse_that_isnt_one_is_left_as_it_was() {
         struct Quiet(usize);
         impl Features for Quiet {
             fn set(&mut self, _: &[u8]) -> Result<()> {
                 self.0 += 1;
-                Ok(())
+                bail!("stalled")
             }
             fn get(&mut self, _: &mut [u8]) -> Result<usize> {
                 bail!("no such report")
@@ -447,9 +604,10 @@ mod tests {
         }
         let mut q = Quiet(0);
         let v = read(&mut q, &mut |_, _| {}).unwrap();
-        assert_eq!(q.0, 0);
+        assert_eq!(q.0, 1, "one read asked, and no session");
         assert_eq!(v["memorySize"], 0);
         assert!(v["asked"][0]["error"].as_str().is_some());
+        assert!(v["stopped"].as_str().unwrap().contains("asking for 0x0032"), "{}", v["stopped"]);
     }
 
     #[test]
