@@ -342,7 +342,11 @@ export function linesOf(p: Part, voice: Voice): Line[] {
   const who = read.model ?? read.answeredAs;
   const [got, wanted] = [read.memorySize ?? 0, read.memoryWanted ?? 0];
   const lines: Line[] = [
-    who
+    read.protocol === "holtek"
+      ? read.answered
+        ? { ok: true, text: t("Answers on Holtek's settings channel") }
+        : { ok: false, text: t("It didn't answer on its settings channel") }
+      : who
       ? { ok: true, text: read.knownAs != null ? t("Answers as {{model}}", { model: read.knownAs }) : t("Answers as maker {{maker}}, model {{model}}", { maker: who.cid, model: who.mid }) }
       : { ok: false, text: t("It didn't say which mouse it is") },
     read.firmware ? { ok: true, text: t("Firmware {{firmware}}", { firmware: read.firmware }) } : { ok: null, text: t("Firmware not given") },
@@ -391,6 +395,13 @@ export function verdictOf(p: Part, voice: Voice): Verdict {
         };
   }
   if (!whole(p)) {
+    // On its cable, so neither sleep nor its receiver is why.
+    if (p.read?.protocol === "holtek") {
+      const detail = t("It didn't answer as the Holtek mice hrtz knows do. The report has what it said, and that's where we start.");
+      return (p.read.memorySize ?? 0) > 0
+        ? { tone: "warn", title: t("Only part of its memory was read"), detail }
+        : { tone: "warn", title: t("Its memory couldn't be read"), detail };
+    }
     return p.read?.fellAsleep
       ? { tone: "warn", title: t("The mouse fell asleep partway"), detail: t("Keep it moving while it's read, and check again.") }
       : p.how === "check"

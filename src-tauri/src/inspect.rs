@@ -73,6 +73,8 @@ fn reach_of<'a>(mine: &[Mine<'a>]) -> (Reach, Option<Mine<'a>>) {
 fn found_by_hrtz(reach: Reach, s: &DeviceState) -> Value {
     match reach {
         Reach::Asleep => json!({ "waiting": true }),
+        // A family that only reads: it asked nothing to tell whose mouse it is.
+        _ if s.foreign && s.protocol.is_some() => json!({ "protocol": s.protocol }),
         _ if s.foreign => json!({ "answeredAs": { "cid": s.cid, "mid": s.mid, "deviceType": s.device_type } }),
         _ => json!({ "model": s.model, "key": s.key }),
     }
