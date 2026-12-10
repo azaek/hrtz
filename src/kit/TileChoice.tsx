@@ -36,8 +36,11 @@ export function TileChoice<T extends string>(props: {
             <span aria-hidden className="flex text-[20px]">
               {o.icon}
             </span>
-            {/* A label too long for one line (a translation) wraps: the icons stay level along the row. */}
-            <Caption1 className="max-w-full text-center">{o.label}</Caption1>
+            {/* A label too long for one line (a translation) wraps, centred: the icons stay level along
+                the row. Centred by `align`, since Fluent's text style beats Tailwind's text-center. */}
+            <Caption1 className="max-w-full" align="center">
+              {o.label}
+            </Caption1>
           </button>
         );
       })}
