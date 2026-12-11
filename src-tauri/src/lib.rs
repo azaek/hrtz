@@ -2039,13 +2039,16 @@ pub fn run() {
             // Mice are looked for once everything that hears about them is ready.
             #[allow(unused_mut)]
             let mut families: Vec<Box<dyn mice::Family>> =
-                vec![Box::new(mice::compx::Compx), Box::new(mice::hidpp::Logitech)];
+                vec![Box::new(mice::compx::Compx), Box::new(mice::hidpp::Logitech), Box::new(mice::holtek::Holtek)];
             #[cfg(debug_assertions)]
             {
                 if let Some(sim) = mice::compx::sim::SimFamily::from_env() {
                     families.push(Box::new(sim));
                 }
                 if let Some(sim) = mice::hidpp::sim::SimFamily::from_env() {
+                    families.push(Box::new(sim));
+                }
+                if let Some(sim) = mice::holtek::sim::SimFamily::from_env() {
                     families.push(Box::new(sim));
                 }
             }
@@ -2373,6 +2376,7 @@ mod lab {
             port: None,
             foreign: false,
             speaks: false,
+            protocol: None,
             waiting: false,
         };
         write("device.json", serde_json::to_value(&state).unwrap());

@@ -6,6 +6,7 @@
 pub mod compx;
 pub mod engine;
 pub mod hidpp;
+pub mod holtek;
 pub mod hub;
 pub mod input;
 pub mod model;

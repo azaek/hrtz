@@ -6,6 +6,9 @@ Notes for the next version go under `## Unreleased`. Releasing it gives that hea
 
 ## Unreleased
 
+### Improved
+- Inspect a mouse can read mice built on Holtek's chip, such as Medion's ERAZER Wizard P20, for a request to add one. It only reads them: nothing is changed on the mouse.
+
 ### Fixed
 - The Ukrainian translation reads more naturally: Rapid fire is "Автоклік", as in Russian, instead of a word-for-word "Швидкий вогонь", the connection check calls stutters "ривки", and Use for other apps, the scroll wheel check and the sensor angle are reworded. Thanks to @elist-exe for the reports.
 - Longer translations are no longer cut off in the sidebar's connection line or under the figures on Your week: they wrap to a second line. Labels on the Buttons page's tiles stay centred when they wrap, and the Z2 and Z2 MAX pictures no longer show a faint square behind them. Thanks to @elist-exe for the reports.

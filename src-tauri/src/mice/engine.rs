@@ -86,6 +86,10 @@ pub struct DeviceState {
     /// read it (`Worker::read_only`), when its owner asks.
     #[serde(skip)]
     pub speaks: bool,
+    /// The protocol of a family that never runs a mouse yet, and leaves every one alone
+    /// (`holtek`), for Inspect a mouse's report.
+    #[serde(skip)]
+    pub protocol: Option<&'static str>,
     /// Its mouse hasn't answered yet (asleep, or switched off): hrtz waits for it, and Inspect a
     /// mouse says to wake it.
     #[serde(skip)]
@@ -372,9 +376,9 @@ impl Worker {
 
     /// Let go of the connection. The state keeps who the mouse was, so the UI knows which went.
     fn disconnect(&mut self) {
-        let (was, key, foreign, speaks, ids) = {
+        let (was, key, foreign, speaks, protocol, ids) = {
             let s = self.board.read();
-            (s.connected, s.key.clone(), s.foreign, s.speaks, (s.cid, s.mid, s.device_type))
+            (s.connected, s.key.clone(), s.foreign, s.speaks, s.protocol, (s.cid, s.mid, s.device_type))
         };
         self.driver = None;
         self.loaded = false;
@@ -385,6 +389,7 @@ impl Worker {
             if foreign {
                 (s.cid, s.mid, s.device_type) = ids;
                 s.speaks = speaks;
+                s.protocol = protocol;
             }
         });
         if was {
