@@ -187,27 +187,7 @@ impl Finder for HidFinder {
 
 /// The IDs of the feature reports a descriptor declares.
 fn feature_ids(descriptor: &[u8]) -> Vec<u8> {
-    let mut ids = Vec::new();
-    let mut id = 0;
-    let mut i = 0;
-    while i < descriptor.len() {
-        let prefix = descriptor[i];
-        // A long item: its size is in the next byte.
-        if prefix == 0xFE {
-            i += 3 + descriptor.get(i + 1).copied().unwrap_or(0) as usize;
-            continue;
-        }
-        let size = [0, 1, 2, 4][(prefix & 0x03) as usize];
-        match prefix & 0xFC {
-            // Report ID
-            0x84 => id = descriptor.get(i + 1).copied().unwrap_or(0),
-            // Feature
-            0xB0 if !ids.contains(&id) => ids.push(id),
-            _ => {}
-        }
-        i += 1 + size;
-    }
-    ids
+    super::declared_ids(descriptor, super::FEATURE)
 }
 
 fn hex(r: &[u8]) -> String {

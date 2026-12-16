@@ -529,10 +529,13 @@ export interface MouseRead {
   listening?: boolean | null;
   /** What its memory holds, a piece at a time. None for a mouse that gave too little of it. */
   picture?: Picture | null;
-  /** Read by a family that only reads, rather than CompX's: Holtek's chip (`mice/holtek.rs`). */
-  protocol?: "holtek";
-  /** Holtek's: it answered on its settings channel as Holtek's mice do. */
+  /** Read by a family that only reads, rather than CompX's: Holtek's chip (`mice/holtek.rs`) or
+   *  ATK's BITMOUSE protocol (`mice/bitmouse`). */
+  protocol?: "holtek" | "bitmouse";
+  /** It answered on its settings channel as that family's mice do. */
   answered?: boolean;
+  /** BITMOUSE's: the settings it gave, as ATK's app reads them. */
+  settings?: { pollingHz?: number | null };
 }
 
 /** The SignalRGB link: SignalRGB setting the mice's DPI lights through hrtz's add-on. */

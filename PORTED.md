@@ -21,6 +21,10 @@ keeps every port with its upstream commit, so later fixes there can be compared 
 | `src-tauri/src/mice/compx/atk_dpi.rs` (each ATK sensor's DPI stage) | `src/atk/index.ts` | `c3b1bc20866fbef3a27b37ad020887607d6dbbf2` | 2026-11-13 |
 | `src-tauri/src/mice/compx/sim.rs` (the simulated ATK's answers and memory layout) | `captures/atk-a9-plus-nk/*.json` | `c3b1bc20866fbef3a27b37ad020887607d6dbbf2` | 2026-11-10 |
 | `src-tauri/src/mice/holtek.rs` (Holtek's settings channel, its read and its answer, from the notes; no code) | `docs/redragon-m612-testing.md`, `docs/redragon-m724-testing.md` | `c3b1bc20866fbef3a27b37ad020887607d6dbbf2` | 2026-12-10 |
+| `src-tauri/src/mice/bitmouse/protocol.rs` (ATK's BITMOUSE frames, the questions and how their answers read) | `src/bitmouse/index.ts`, `src/drivers/atk/bitmouse-hid.ts` | `d2b86affbfef125f9a3cac310931b872416c9d16` | 2026-12-16 |
+| `src-tauri/src/mice/bitmouse/mod.rs` (the read, after the driver's status read; the memory reads are ATK HUB's own) | `src/drivers/atk/bitmouse-hid.ts` | `d2b86affbfef125f9a3cac310931b872416c9d16` | 2026-12-16 |
+| `src-tauri/src/mice/bitmouse/catalog.rs` (generated: the models by CID/MID, the cable and receiver IDs) | `src/bitmouse/index.ts` | `d2b86affbfef125f9a3cac310931b872416c9d16` | 2026-12-16 |
+| `src-tauri/src/mice/bitmouse/tests.rs` (the captured ATK ZERO answers) | `src/drivers/atk/bitmouse-protocol.test.ts` | `d2b86affbfef125f9a3cac310931b872416c9d16` | 2026-12-16 |
 
 Zaopin's protocol (`mice/compx/`) wasn't ported: it was worked out from the mouse itself and its own
 app. ATK's mice use the same channel; what's ATK's own (how it's asked which model it is, the

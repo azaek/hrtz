@@ -3,6 +3,7 @@
 //! reads and writes. PLAN-mice.md in the notes has where this is going: several mice, of several
 //! families.
 
+pub mod bitmouse;
 pub mod compx;
 pub mod engine;
 pub mod hidpp;
@@ -19,6 +20,36 @@ use hidapi::HidDevice;
 pub use engine::{Battery, Board, DeviceEvent, DeviceState, Engine, Notify, Worker};
 pub use hub::Hub;
 use model::Settings;
+
+/// A report descriptor's main items, by the kind of report each declares.
+pub(crate) const INPUT: u8 = 0x80;
+pub(crate) const OUTPUT: u8 = 0x90;
+pub(crate) const FEATURE: u8 = 0xB0;
+
+/// The IDs of the reports of one kind (`INPUT`, `OUTPUT` or `FEATURE`) a report descriptor
+/// declares; 0 for a report without an ID.
+pub(crate) fn declared_ids(descriptor: &[u8], kind: u8) -> Vec<u8> {
+    let mut ids = Vec::new();
+    let mut id = 0;
+    let mut i = 0;
+    while i < descriptor.len() {
+        let prefix = descriptor[i];
+        // A long item: its size is in the next byte.
+        if prefix == 0xFE {
+            i += 3 + descriptor.get(i + 1).copied().unwrap_or(0) as usize;
+            continue;
+        }
+        let size = [0, 1, 2, 4][(prefix & 0x03) as usize];
+        match prefix & 0xFC {
+            // Report ID
+            0x84 => id = descriptor.get(i + 1).copied().unwrap_or(0),
+            k if k == kind && !ids.contains(&id) => ids.push(id),
+            _ => {}
+        }
+        i += 1 + size;
+    }
+    ids
+}
 
 /// A mouse's family, from its key: `compx/7-4` a Zaopin, `hidpp/c094/…` a Logitech. A simulated
 /// one (`sim/7-4`, `sim/c094/…`) is told by the shape of the rest.
