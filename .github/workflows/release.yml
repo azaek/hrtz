@@ -118,7 +118,9 @@ jobs:
             *-experimental.*) experimental=true ;;
             *)                experimental=false ;;
           esac
-          date="$(TZ="$RELEASE_TZ" date +%F)"
+          # Git Bash on the runner has no time zone data, so its date gives UTC whatever TZ says.
+          # Node knows the zones; en-CA writes the day as YYYY-MM-DD, which release.mjs checks.
+          date="$(node -e 'console.log(new Date().toLocaleDateString("en-CA", { timeZone: process.env.RELEASE_TZ }))')"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "date=$date" >> "$GITHUB_OUTPUT"
           echo "experimental=$experimental" >> "$GITHUB_OUTPUT"
