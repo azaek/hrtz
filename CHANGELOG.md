@@ -14,7 +14,7 @@ Notes for the next version go under `## Unreleased`. Releasing it gives that hea
 - The Ukrainian translation reads more naturally: Rapid fire is "Автоклік", as in Russian, instead of a word-for-word "Швидкий вогонь", the connection check calls stutters "ривки", and Use for other apps, the scroll wheel check and the sensor angle are reworded. Thanks to @elist-exe for the reports.
 - Longer translations are no longer cut off in the sidebar's connection line or under the figures on Your week: they wrap to a second line. Labels on the Buttons page's tiles stay centred when they wrap, and the Z2 and Z2 MAX pictures no longer show a faint square behind them. Thanks to @elist-exe for the reports.
 
-## 0.7.0 — 2026-12-09
+## 0.7.0 — 2026-12-10
 
 ### Improved
 - hrtz takes much less memory in the tray: about 10 MB, down from about 155 MB. Closing the window now closes its web view too, and started with Windows, hrtz doesn't load one until you open it. Updates are still checked and downloaded in the background.
