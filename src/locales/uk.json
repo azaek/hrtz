@@ -730,6 +730,7 @@
   "It came up {{percent}}% short at {{speed}}, losing count.": "На {{speed}} недорахував {{percent}}% — збився з рахунку.",
   "It changes the same profiles on the mouse as hrtz, and the last change wins. Quit it from its tray icon.": "Ця програма змінює ті самі профілі на миші, що й hrtz, і діє остання зміна. Закрийте її через значок у треї.",
   "It changes what every app receives, so tests measure its output.": "Вона змінює те, що отримує кожна програма, тож тести вимірюють результат її роботи.",
+  "It didn't answer as ATK's newer mice do. The report has what it said, and that's where we start.": "Вона відповіла не так, як новіші миші ATK. У звіті є її відповіді, з них ми й почнемо.",
   "It didn't answer as the Holtek mice hrtz knows do. The report has what it said, and that's where we start.": "Вона відповіла не так, як відомі hrtz миші Holtek. У звіті є її відповіді, з них ми й почнемо.",
   "It didn't answer on its settings channel": "Вона не відповіла через канал налаштувань",
   "It didn't say which mouse it is": "Вона не повідомила, що це за миша",

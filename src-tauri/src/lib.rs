@@ -2038,10 +2038,17 @@ pub fn run() {
 
             // Mice are looked for once everything that hears about them is ready.
             #[allow(unused_mut)]
-            let mut families: Vec<Box<dyn mice::Family>> =
-                vec![Box::new(mice::compx::Compx), Box::new(mice::hidpp::Logitech), Box::new(mice::holtek::Holtek)];
+            let mut families: Vec<Box<dyn mice::Family>> = vec![
+                Box::new(mice::compx::Compx),
+                Box::new(mice::hidpp::Logitech),
+                Box::new(mice::holtek::Holtek),
+                Box::new(mice::bitmouse::Bitmouse),
+            ];
             #[cfg(debug_assertions)]
             {
+                if let Some(sim) = mice::bitmouse::sim::SimFamily::from_env() {
+                    families.push(Box::new(sim));
+                }
                 if let Some(sim) = mice::compx::sim::SimFamily::from_env() {
                     families.push(Box::new(sim));
                 }

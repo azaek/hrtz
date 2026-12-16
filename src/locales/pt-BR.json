@@ -682,6 +682,7 @@
   "It came up {{percent}}% short at {{speed}}, losing count.": "Ficou {{percent}}% abaixo a {{speed}}, perdendo a contagem.",
   "It changes the same profiles on the mouse as hrtz, and the last change wins. Quit it from its tray icon.": "Ele altera os mesmos perfis no mouse que o hrtz, e prevalece a última alteração. Feche-o pelo ícone dele na bandeja.",
   "It changes what every app receives, so tests measure its output.": "Ele altera o que todos os aplicativos recebem, então os testes medem a saída dele.",
+  "It didn't answer as ATK's newer mice do. The report has what it said, and that's where we start.": "Ele não respondeu como os mouses mais novos da ATK. O relatório traz o que ele disse, e é por aí que começamos.",
   "It didn't answer as the Holtek mice hrtz knows do. The report has what it said, and that's where we start.": "Ele não respondeu como os mouses Holtek que o hrtz conhece. O relatório traz o que ele disse, e é por aí que começamos.",
   "It didn't answer on its settings channel": "Ele não respondeu no canal de configurações",
   "It didn't say which mouse it is": "Ele não informou qual mouse é",

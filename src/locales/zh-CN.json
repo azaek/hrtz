@@ -586,6 +586,7 @@
   "It came up {{percent}}% short at {{speed}}, losing count.": "在 {{speed}} 时少计 {{percent}}%，丢失了计数。",
   "It changes the same profiles on the mouse as hrtz, and the last change wins. Quit it from its tray icon.": "它和 hrtz 会更改鼠标上相同的配置，以最后一次更改为准。请从它的托盘图标退出。",
   "It changes what every app receives, so tests measure its output.": "它会改变所有应用收到的输入，因此测试测量的是它的输出。",
+  "It didn't answer as ATK's newer mice do. The report has what it said, and that's where we start.": "它的响应方式与 ATK 的新款鼠标不同。报告里有它的响应，我们会从这里着手。",
   "It didn't answer as the Holtek mice hrtz knows do. The report has what it said, and that's where we start.": "它的响应方式与 hrtz 已知的 Holtek 鼠标不同。报告里有它的响应，我们会从这里着手。",
   "It didn't answer on its settings channel": "它没有在设置通道上响应",
   "It didn't say which mouse it is": "它没有表明自己是哪款鼠标",

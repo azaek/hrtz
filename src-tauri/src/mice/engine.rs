@@ -87,7 +87,7 @@ pub struct DeviceState {
     #[serde(skip)]
     pub speaks: bool,
     /// The protocol of a family that never runs a mouse yet, and leaves every one alone
-    /// (`holtek`), for Inspect a mouse's report.
+    /// (`holtek`, `bitmouse`), for Inspect a mouse's report.
     #[serde(skip)]
     pub protocol: Option<&'static str>,
     /// Its mouse hasn't answered yet (asleep, or switched off): hrtz waits for it, and Inspect a

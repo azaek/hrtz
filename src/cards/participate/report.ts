@@ -176,7 +176,8 @@ export const readingOf = (p: Pick<Part, "picture">, id: string): Reading | null 
 /** The polling rate as memory has it, and as measured. */
 export function pollingOf(p: Part): { set: number | null; measured: number | null } {
   if (p.checks) return { set: p.checks.polling?.set ?? null, measured: p.checks.polling?.measured ?? null };
-  const set = readingOf(p, "polling")?.ways[0]?.value;
+  // A BITMOUSE mouse says its rate itself.
+  const set = readingOf(p, "polling")?.ways[0]?.value ?? p.read?.settings?.pollingHz;
   return { set: typeof set === "number" ? set : null, measured: p.measured?.hz ?? null };
 }
 
@@ -395,6 +396,12 @@ export function verdictOf(p: Part, voice: Voice): Verdict {
         };
   }
   if (!whole(p)) {
+    // It didn't say who it is: on its cable, it doesn't speak as ATK's newer mice do.
+    if (p.read?.protocol === "bitmouse" && !p.read.answered) {
+      return p.read.wired
+        ? { tone: "warn", title: t("The mouse didn't answer"), detail: t("It didn't answer as ATK's newer mice do. The report has what it said, and that's where we start.") }
+        : { tone: "warn", title: t("The mouse didn't answer"), detail: t("Check again with the mouse awake and near its receiver.") };
+    }
     // On its cable, so neither sleep nor its receiver is why.
     if (p.read?.protocol === "holtek") {
       const detail = t("It didn't answer as the Holtek mice hrtz knows do. The report has what it said, and that's where we start.");
@@ -575,7 +582,7 @@ const each = (report: Json, f: (c: Json) => Json): Json => ({ ...report, connect
  * 1. what hrtz can work out again from the rest (the lines, each memory's reading a piece at a
  *    time, a known model's capabilities and decoded settings);
  * 2. then the report descriptors Windows gave;
- * 3. then each question as sent and answered (a Holtek mouse's answers kept whole too), and the
+ * 3. then each question as sent and answered (a Holtek or BITMOUSE mouse's answers kept whole too), and the
  *    rest of what Windows knows.
  * The memory, who the mouse is, what was measured, tried and confirmed are kept to the last.
  */
