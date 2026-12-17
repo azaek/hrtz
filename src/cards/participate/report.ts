@@ -201,8 +201,9 @@ export const asks = (p: Part) =>
   (!p.known || p.dpiOpen) && p.how !== "windows" && whole(p) && ((readingOf(p, "stages")?.ways.length ?? 0) > 0 || shownOf(p).length > 0);
 
 /** Whether a change can be tried on it: a model hrtz doesn't know (one it knows has its own),
- *  read whole, whose polling rate hrtz reads as measured, so what's written is known to be it. */
-export const canTry = (p: Part) => !p.known && p.how !== "windows" && whole(p) && pollingAgrees(p) && (p.how === "check" ? !!p.key : !!p.connection);
+ *  read whole, whose polling rate hrtz reads as measured, so what's written is known to be it.
+ *  Not one read by a family that only reads (`MouseRead.protocol`): nothing there can change it. */
+export const canTry = (p: Part) => !p.known && p.how !== "windows" && !p.read?.protocol && whole(p) && pollingAgrees(p) && (p.how === "check" ? !!p.key : !!p.connection);
 
 /** The change tried held: kept, measured at the new rate, and put back. */
 const triedHeld = (t: Tried) => !t.error && t.kept && t.restored && !!t.measured && rateNear(t.measured) === t.to;
