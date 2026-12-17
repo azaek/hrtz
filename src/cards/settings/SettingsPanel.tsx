@@ -95,7 +95,7 @@ export function SettingsPanel({ prefs }: { prefs: Prefs }) {
     ? [
         device.firmware != null ? t("Firmware {{version}}", { version: device.firmware }) : t("Firmware unknown until it wakes"),
         linkLabel(device),
-        familyOf(device.key) === "compx" ? `CID ${device.cid} · MID ${device.mid}` : null,
+        family === "compx" || family === "bitmouse" ? `CID ${device.cid} · MID ${device.mid}` : null,
       ]
         .filter(Boolean)
         .join(" · ")

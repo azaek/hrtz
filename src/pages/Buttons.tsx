@@ -14,7 +14,7 @@ export function ButtonsPage() {
       caps={device.capabilities!}
       art={artOf(device.key, device.variant)}
       online={device.online}
-      family={family === "compx" && ATK_BRANDS.includes(device.brand ?? "") ? "atk" : family}
+      family={family === "bitmouse" || (family === "compx" && ATK_BRANDS.includes(device.brand ?? "")) ? "atk" : family}
     />
   );
 }

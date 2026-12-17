@@ -6,9 +6,12 @@ Notes for the next version go under `## Unreleased`. Releasing it gives that hea
 
 ## Unreleased
 
+### New
+- The VXE R1 S NK, on its cable or its NearLink receiver: its DPI stages with their colours and the DPI light, polling rate, sensor mode, debounce, sleep time, motion sync, angle snapping, ripple control and battery. Not tested yet: its Not tested badge runs the check. Thanks to @mycustomusername for the reports.
+
 ### Improved
 - Inspect a mouse can read mice built on Holtek's chip, such as Medion's ERAZER Wizard P20, for a request to add one. It only reads them: nothing is changed on the mouse.
-- Inspect a mouse can also read ATK's and VXE's newer mice, such as the VXE R1 S, ATK ZERO and ATK A9 3.0 NK, on a cable or through their receiver. As with Holtek's, it only reads them.
+- Inspect a mouse can also read ATK's and VXE's newer mice, such as the ATK ZERO and ATK A9 3.0 NK, on a cable or through their receiver. As with Holtek's, it only reads them.
 
 ### Fixed
 - The Ukrainian translation reads more naturally: Rapid fire is "Автоклік", as in Russian, instead of a word-for-word "Швидкий вогонь", the connection check calls stutters "ривки", and Use for other apps, the scroll wheel check and the sensor angle are reworded. Thanks to @elist-exe for the reports.
