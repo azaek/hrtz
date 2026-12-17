@@ -23,6 +23,7 @@ keeps every port with its upstream commit, so later fixes there can be compared 
 | `src-tauri/src/mice/holtek.rs` (Holtek's settings channel, its read and its answer, from the notes; no code) | `docs/redragon-m612-testing.md`, `docs/redragon-m724-testing.md` | `c3b1bc20866fbef3a27b37ad020887607d6dbbf2` | 2026-12-10 |
 | `src-tauri/src/mice/bitmouse/protocol.rs` (ATK's BITMOUSE frames, the questions and how their answers read) | `src/bitmouse/index.ts`, `src/drivers/atk/bitmouse-hid.ts` | `d2b86affbfef125f9a3cac310931b872416c9d16` | 2026-12-16 |
 | `src-tauri/src/mice/bitmouse/mod.rs` (the read, after the driver's status read; the memory reads are ATK HUB's own) | `src/drivers/atk/bitmouse-hid.ts` | `d2b86affbfef125f9a3cac310931b872416c9d16` | 2026-12-16 |
+| `src-tauri/src/mice/bitmouse/driver.rs` (the writes and their read-back, the DPI stages as its stage table holds them) | `src/drivers/atk/bitmouse-hid.ts`, `src/bitmouse/index.ts` | `d2b86affbfef125f9a3cac310931b872416c9d16` | 2026-12-17 |
 | `src-tauri/src/mice/bitmouse/catalog.rs` (generated: the models by CID/MID, the cable and receiver IDs) | `src/bitmouse/index.ts` | `d2b86affbfef125f9a3cac310931b872416c9d16` | 2026-12-16 |
 | `src-tauri/src/mice/bitmouse/tests.rs` (the captured ATK ZERO answers) | `src/drivers/atk/bitmouse-protocol.test.ts` | `d2b86affbfef125f9a3cac310931b872416c9d16` | 2026-12-16 |
 

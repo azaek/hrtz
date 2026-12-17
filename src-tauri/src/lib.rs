@@ -432,6 +432,7 @@ fn get_mice(ctx: State<'_, Arc<Ctx>>) -> Vec<KnownMouse> {
 fn supported_mice() -> Vec<mice::model::Supported> {
     let mut all = mice::compx::models::supported();
     all.extend(mice::hidpp::models::supported());
+    all.extend(mice::bitmouse::models::supported());
     // Dev builds, `HRTZ_UNTESTED=1`: every model as untested, to try Help test on a tested mouse.
     if cfg!(debug_assertions) && std::env::var_os("HRTZ_UNTESTED").is_some() {
         all.iter_mut().for_each(|m| m.tested = false);
@@ -2229,6 +2230,7 @@ mod readme {
     fn readme_lists_the_mice_the_app_does() {
         let mut all = crate::mice::compx::models::supported();
         all.extend(crate::mice::hidpp::models::supported());
+        all.extend(crate::mice::bitmouse::models::supported());
         // Each name once, in the app's order: two model IDs can be one mouse (the Z2's 2 and 11;
         // ATK gives some one name for several), and it's tested where a check on one has passed,
         // as the onboarding lists it.

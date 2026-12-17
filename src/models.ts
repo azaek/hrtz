@@ -50,8 +50,10 @@ export const midOf = (key: string | null | undefined): number | undefined => {
 };
 
 /** A key's family: `compx/7-4` is a Zaopin and `compx/2-78` an ATK, both on CompX's channel;
- *  `hidpp/c094/1a2b3c4d` a Logitech (`sim/` for either, simulated, keeps the rest of its shape). */
-export const familyOf = (key: string | null | undefined): "compx" | "hidpp" | undefined => {
+ *  `hidpp/c094/1a2b3c4d` a Logitech; `bitmouse/2-9` an ATK on its BITMOUSE protocol (`sim/` for
+ *  any, simulated, keeps the rest of its shape). */
+export const familyOf = (key: string | null | undefined): "compx" | "hidpp" | "bitmouse" | undefined => {
+  if (key && /^(?:sim\/)?bitmouse\/\d+-\d+$/.test(key)) return "bitmouse";
   if (key && /^(?:compx|sim)\/\d+-\d+$/.test(key)) return "compx";
   return key && /^(?:hidpp|sim)\/[0-9a-f]{4}\//.test(key) ? "hidpp" : undefined;
 };
@@ -60,7 +62,7 @@ export const familyOf = (key: string | null | undefined): "compx" | "hidpp" | un
 export const makerOf = (d: { key?: string | null; brand?: string | null } | null | undefined): string | undefined => {
   if (d?.brand) return d.brand;
   const family = familyOf(d?.key);
-  return family && { compx: "Zaopin", hidpp: "Logitech" }[family];
+  return family && { compx: "Zaopin", hidpp: "Logitech", bitmouse: "ATK" }[family];
 };
 
 /** A Zaopin, which Zaopin's app gets in the way of: CID 7, or a Zaopin receiver with no mouse paired (0). */
@@ -88,7 +90,7 @@ export type Support = "tested" | "untested" | "unknown";
 export const supportOf = (key: string | null | undefined, supported: { key: string; tested: boolean }[]): Support | undefined => {
   const family = familyOf(key);
   if (!key || !family || /^(?:compx|sim)\/0-0$/.test(key)) return undefined;
-  const real = key.replace(/^sim\//, `${family}/`);
+  const real = family === "bitmouse" ? key.replace(/^sim\//, "") : key.replace(/^sim\//, `${family}/`);
   const m = supported.find((x) => ofModel(real, x.key));
   return m ? (m.tested ? "tested" : "untested") : "unknown";
 };

@@ -3,10 +3,10 @@
 // modified for hrtz, 2026-12-16. Copyright (C) the OpenMouse contributors. AGPL-3.0-or-later.
 
 //! ATK's newer mice (ATK, VXE), on its BITMOUSE protocol: the ATK ZERO, the A9 NK and 3.0 lines, the
-//! VXE R1 S and V3, and more, on a cable or through their NearLink and 8K receivers. hrtz runs none
-//! of them yet. It finds them by their settings channel and leaves them alone; Inspect a mouse reads
-//! one once its owner starts its check, with nothing written, so the report has what adding it
-//! takes.
+//! VXE R1 S and V3, and more, on a cable or through their NearLink and 8K receivers. hrtz finds them
+//! by their settings channel and asks who each is, as ATK's app does. One of `models` it runs
+//! (`driver`); any other it leaves alone, and Inspect a mouse reads it once its owner starts its
+//! check, with nothing written, so the report has what adding it takes.
 //!
 //! The channel is a vendor collection (usage page 0xFF05, usage 1) with report 8, out and in
 //! (`protocol` has the frames). It isn't CompX's (0xFF02), which ATK's other mice use and hrtz
@@ -19,6 +19,8 @@
 //! latter through the 0x1216 receiver (its `docs/atk-testing.md`).
 
 mod catalog;
+mod driver;
+pub mod models;
 pub mod protocol;
 #[cfg(any(test, debug_assertions))]
 pub mod sim;
@@ -32,7 +34,8 @@ use base64::Engine as _;
 use hidapi::{HidApi, HidDevice};
 use serde_json::{Value, json};
 
-use super::{Board, DeviceState, Driver, Family, Finder};
+use super::{Board, DeviceState, Driver, Family, Finder, Waiting};
+use driver::Met;
 use protocol::{self as p, Command};
 
 pub const VENDOR_ID: u16 = 0x373B;
@@ -40,6 +43,10 @@ const CONFIG_USAGE_PAGE: u16 = 0xFF05;
 const CONFIG_USAGE: u16 = 0x01;
 /// How long an answer is waited for, as OpenMouse waits.
 const ANSWER_WAIT: Duration = Duration::from_millis(700);
+/// How long a write's answer is waited for, and how many times it's sent without one, as ATK's app
+/// sends it.
+const WRITE_WAIT: Duration = Duration::from_millis(500);
+const WRITE_SENDS: usize = 4;
 /// Questions in a row left unanswered before the mouse is taken to have fallen asleep.
 const UNANSWERED_IN_A_ROW: usize = 3;
 /// The longest input report read: report 8 is 126 bytes after its ID on the R1 S.
@@ -139,7 +146,7 @@ impl Family for Bitmouse {
     }
 
     fn finder(&self, id: &str) -> Box<dyn Finder> {
-        Box::new(HidFinder { api: None, path: id.to_string(), refused: None })
+        Box::new(HidFinder { api: None, path: id.to_string(), refused: None, asleep: false })
     }
 }
 
@@ -149,6 +156,8 @@ struct HidFinder {
     path: String,
     /// Why it's left alone, once met: it isn't looked at again while it stays plugged in.
     refused: Option<String>,
+    /// Its receiver had no mouse awake behind it.
+    asleep: bool,
 }
 
 impl HidFinder {
@@ -170,21 +179,30 @@ impl HidFinder {
 }
 
 impl Finder for HidFinder {
-    /// Never a mouse hrtz runs: it's left alone, marked as one Inspect a mouse can read where its
-    /// channel has report 8 both ways. Opening it and asking Windows for its descriptor sends it
-    /// nothing.
+    /// A channel with report 8 both ways is asked who its mouse is, as ATK's app asks: a model hrtz
+    /// runs is run; any other is left alone, marked as one Inspect a mouse can read. One without
+    /// report 8 both ways is sent nothing.
     fn find(&mut self, board: &Board) -> Result<Box<dyn Driver>> {
         if let Some(why) = &self.refused {
             bail!("{why}");
         }
-        let (dev, pid, _) = self.open()?;
+        let (dev, pid, receiver) = self.open()?;
         let mut buf = [0u8; 4096];
         let speaks = dev.get_report_descriptor(&mut buf).is_ok_and(|n| {
             let d = &buf[..n];
             super::declared_ids(d, super::OUTPUT).contains(&p::REPORT_ID)
                 && super::declared_ids(d, super::INPUT).contains(&p::REPORT_ID)
         });
-        board.set(|s| *s = DeviceState { foreign: true, speaks, protocol: Some("bitmouse"), ..DeviceState::default() });
+        #[cfg(windows)]
+        board.set(|s| s.port = crate::usb::port_of(&self.path));
+        let met = if speaks { driver::meet(Box::new(dev), receiver, "bitmouse", board)? } else { Met::Other(None) };
+        self.asleep = matches!(met, Met::Asleep);
+        let who = match met {
+            Met::Runs(d) => return Ok(d),
+            Met::Asleep => return Err(Waiting.into()),
+            Met::Other(who) => who,
+        };
+        board.set(|s| *s = left_alone(speaks, who));
         let why = format!(
             "an ATK mouse on its BITMOUSE protocol ({VENDOR_ID:04X}:{pid:04X}), which hrtz doesn't run yet, so it's left alone"
         );
@@ -196,14 +214,32 @@ impl Finder for HidFinder {
         0
     }
 
+    fn asleep(&self) -> bool {
+        self.asleep
+    }
+
     fn read_only(&mut self, progress: &mut dyn FnMut(usize, usize)) -> Result<Value> {
         let (mut dev, _, receiver) = self.open()?;
         read(&mut dev, receiver, progress)
     }
 }
 
+/// A mouse left alone: one Inspect a mouse can read where it `speaks`, with who it said it is.
+fn left_alone(speaks: bool, who: Option<(u8, u32)>) -> DeviceState {
+    let (cid, mid) = who.unwrap_or_default();
+    DeviceState { foreign: true, speaks, protocol: Some("bitmouse"), cid, mid: mid as u8, ..DeviceState::default() }
+}
+
 fn hex(r: &[u8]) -> String {
     r.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(" ")
+}
+
+/// What came back for a request.
+#[derive(Debug, PartialEq, Eq)]
+enum Reply {
+    Data(Vec<u8>),
+    TurnedDown,
+    Nothing,
 }
 
 /// Asking the mouse, one question at a time, with each question and its answer kept.
@@ -214,14 +250,23 @@ struct Asking<'a> {
     asked: Vec<Value>,
     /// How many questions in a row went unanswered.
     unanswered: usize,
+    /// The channel failed: the device is gone.
+    failed: bool,
 }
 
-impl Asking<'_> {
+impl<'a> Asking<'a> {
+    fn new(link: &'a mut dyn Link, receiver: bool) -> Self {
+        let target = if receiver { p::TARGET_MOUSE } else { p::TARGET_DEVICE };
+        Self { link, target, asked: Vec::new(), unanswered: 0, failed: false }
+    }
+
     /// Input reports left from before: not answers to anything asked here.
     fn drain(&mut self) -> Result<()> {
         let mut buf = [0u8; READ_LEN];
         for _ in 0..64 {
-            if self.link.read(&mut buf, Duration::ZERO)? == 0 {
+            let n = self.link.read(&mut buf, Duration::ZERO);
+            self.failed |= n.is_err();
+            if n? == 0 {
                 break;
             }
         }
@@ -231,18 +276,43 @@ impl Asking<'_> {
     /// `cmd`, with `data`: its answer's data, or `None` when it went unanswered or was turned down.
     /// An error is the channel's, not the mouse's: it's gone.
     fn ask(&mut self, what: &str, cmd: Command, data: &[u8]) -> Result<Option<Vec<u8>>> {
+        Ok(match self.exchange(what, cmd, data, ANSWER_WAIT, true)? {
+            Reply::Data(d) => Some(d),
+            _ => None,
+        })
+    }
+
+    /// Write `cmd` with `data`, and wait for the mouse to answer, as ATK's app does: sent again
+    /// while it doesn't, `WRITE_SENDS` times in all. It may turn it down.
+    fn write(&mut self, what: &str, cmd: Command, data: &[u8]) -> Result<Reply> {
+        for _ in 1..WRITE_SENDS {
+            match self.exchange(what, cmd, data, WRITE_WAIT, false)? {
+                Reply::Nothing => continue,
+                answered => return Ok(answered),
+            }
+        }
+        self.exchange(what, cmd, data, WRITE_WAIT, false)
+    }
+
+    /// `cmd` sent, and its answer waited for up to `wait`. A question unanswered is noted (`asked`
+    /// says so, and `unanswered` counts it); a write unanswered is the usual.
+    fn exchange(&mut self, what: &str, cmd: Command, data: &[u8], wait: Duration, question: bool) -> Result<Reply> {
         let target = if cmd.receiver { p::TARGET_DEVICE } else { self.target };
         let request = p::request(cmd, target, data);
         let at = Instant::now();
         let mut entry = json!({ "what": what, "sent": hex(&request[1..1 + p::PAYLOAD + data.len()]) });
-        self.link.write(&request).with_context(|| format!("asking for {what}"))?;
+        let sent = self.link.write(&request).with_context(|| format!("sending {what}"));
+        self.failed |= sent.is_err();
+        sent?;
         let mut buf = [0u8; READ_LEN];
         let answer = loop {
-            let left = ANSWER_WAIT.saturating_sub(at.elapsed());
+            let left = wait.saturating_sub(at.elapsed());
             if left.is_zero() {
                 break None;
             }
-            let n = self.link.read(&mut buf, left).with_context(|| format!("waiting for {what}"))?;
+            let n = self.link.read(&mut buf, left).with_context(|| format!("waiting for {what}"));
+            self.failed |= n.is_err();
+            let n = n?;
             // Nothing came in the time left.
             if n == 0 {
                 break None;
@@ -253,6 +323,8 @@ impl Asking<'_> {
                 continue;
             }
             match p::answer(&buf[1..n]) {
+                // Still at it: the answer is to come.
+                Some(a) if a.command == cmd.id && a.busy => continue,
                 Some(a) if a.command == cmd.id => break Some(a),
                 _ => continue,
             }
@@ -264,16 +336,17 @@ impl Asking<'_> {
                 self.unanswered = 0;
                 if a.turned_down {
                     entry["error"] = json!("turned down");
-                    None
+                    Reply::TurnedDown
                 } else {
-                    Some(a.data)
+                    Reply::Data(a.data)
                 }
             }
-            None => {
+            None if question => {
                 entry["error"] = json!("no answer");
                 self.unanswered += 1;
-                None
+                Reply::Nothing
             }
+            None => Reply::Nothing,
         };
         self.asked.push(entry);
         Ok(got)
@@ -305,8 +378,7 @@ struct Found {
 /// Read the mouse on `link` (`receiver`: through its receiver): who it is and the rest of what
 /// ATK's app asks when it opens it, then the memory ATK's app reads. Nothing but questions is sent.
 pub(crate) fn read(link: &mut dyn Link, receiver: bool, progress: &mut dyn FnMut(usize, usize)) -> Result<Value> {
-    let target = if receiver { p::TARGET_MOUSE } else { p::TARGET_DEVICE };
-    let mut asking = Asking { link, target, asked: Vec::new(), unanswered: 0 };
+    let mut asking = Asking::new(link, receiver);
     let mut found = Found::default();
     if let Err(e) = read_inside(&mut asking, receiver, &mut found, progress) {
         found.stopped = Some(format!("{e:#}"));

@@ -51,8 +51,9 @@ pub(crate) fn declared_ids(descriptor: &[u8], kind: u8) -> Vec<u8> {
     ids
 }
 
-/// A mouse's family, from its key: `compx/7-4` a Zaopin, `hidpp/c094/…` a Logitech. A simulated
-/// one (`sim/7-4`, `sim/c094/…`) is told by the shape of the rest.
+/// A mouse's family, from its key: `compx/7-4` a Zaopin, `hidpp/c094/…` a Logitech, `bitmouse/2-9`
+/// an ATK on its BITMOUSE protocol. A simulated one (`sim/7-4`, `sim/c094/…`, `sim/bitmouse/2-9`)
+/// is told by the shape of the rest.
 /// A dev build's simulated mouse (`HRTZ_SIM`, keys `sim/…`): known while hrtz runs, but nothing of
 /// it is kept (its place among the mice, its battery log, a first backup).
 pub fn simulated(key: &str) -> bool {
@@ -65,6 +66,9 @@ pub fn family_of(key: &str) -> Option<&'static str> {
     }
     if key.starts_with("hidpp/") {
         return Some("hidpp");
+    }
+    if key.strip_prefix("sim/").unwrap_or(key).starts_with("bitmouse/") {
+        return Some("bitmouse");
     }
     let rest = key.strip_prefix("sim/")?;
     if rest.split_once('-').is_some_and(|(c, m)| c.parse::<u8>().is_ok() && m.parse::<u8>().is_ok()) {
@@ -84,6 +88,8 @@ mod family_tests {
         assert_eq!(family_of("sim/7-3"), Some("compx"));
         assert_eq!(family_of("hidpp/c094/43c2f6b0"), Some("hidpp"));
         assert_eq!(family_of("sim/c09b/5e6f7081"), Some("hidpp"));
+        assert_eq!(family_of("bitmouse/2-9"), Some("bitmouse"));
+        assert_eq!(family_of("sim/bitmouse/2-9"), Some("bitmouse"));
         assert_eq!(family_of("sim/what"), None);
         assert_eq!(family_of(""), None);
     }
