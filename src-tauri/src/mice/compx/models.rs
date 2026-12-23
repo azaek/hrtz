@@ -57,12 +57,12 @@ pub fn dpi_method(mid: u8) -> Method {
 }
 
 /// The mice on this channel hrtz runs: Zaopin's models, by MID, then ATK's, each with whether it has
-/// been tried on the real mouse: the Z1 PRO MAX, and the Z2 that answers MID 11 (issue #25,
-/// elist-exe, 2026-11-18: every setting kept and put back on its 4K receiver and its cable,
-/// firmware 2.17).
+/// been tried on the real mouse: the Z1 PRO MAX, and the Z2 on both its MIDs: 11 (issue #25,
+/// elist-exe, 2026-11-18) and 2 (issue #67, getadero, 2026-12-19), each with every setting kept
+/// and put back on its 4K receiver and its cable, firmware 2.17.
 pub fn supported() -> Vec<Supported> {
     let mut all: Vec<Supported> =
-        [(4, true), (1, false), (2, false), (11, true), (5, false), (3, false), (6, false), (9, false)]
+        [(4, true), (1, false), (2, true), (11, true), (5, false), (3, false), (6, false), (9, false)]
             .into_iter()
             .map(|(mid, tested)| Supported {
                 family: "compx",
@@ -246,8 +246,8 @@ mod tests {
         assert!(caps.motion_sync && caps.angle_snapping && caps.ripple_control && caps.sensor_mode.is_some());
         assert_eq!(caps.polling.unwrap().rates.last(), Some(&4000));
         assert!(supported().iter().any(|m| m.key == "compx/7-11" && m.model == "Z2" && m.tested));
-        // The Z2 that answers MID 2 hasn't been tried.
-        assert!(supported().iter().any(|m| m.key == "compx/7-2" && m.model == "Z2" && !m.tested));
+        // The Z2 that answers MID 2 is tested too.
+        assert!(supported().iter().any(|m| m.key == "compx/7-2" && m.model == "Z2" && m.tested));
     }
 
     #[test]
