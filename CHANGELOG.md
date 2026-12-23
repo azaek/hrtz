@@ -10,6 +10,7 @@ Notes for the next version go under `## Unreleased`. Releasing it gives that hea
 - The VXE R1 S NK, on its cable or its NearLink receiver: its DPI stages with their colours and the DPI light, polling rate, sensor mode, debounce, sleep time, motion sync, angle snapping, ripple control and battery. Not tested yet: its Not tested badge runs the check. Thanks to @mycustomusername for the reports.
 
 ### Improved
+- A Zaopin Z2 that answers with model ID 2 is now tested, like the one tested before, which answers with 11. A check on a real one passed on its 4K receiver and its cable: its DPI stages, their colour and the DPI light, polling rate, lift-off distance, sensor mode, debounce, motion sync, angle snapping, ripple control, peak performance timeout and the onboard profiles, with each of its six buttons seen. Thanks to @getadero for the check.
 - Inspect a mouse can read mice built on Holtek's chip, such as Medion's ERAZER Wizard P20, for a request to add one. It only reads them: nothing is changed on the mouse.
 - Inspect a mouse can also read ATK's and VXE's newer mice, such as the ATK ZERO and ATK A9 3.0 NK, on a cable or through their receiver. As with Holtek's, it only reads them.
 
