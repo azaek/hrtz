@@ -175,7 +175,7 @@ struct Use {
 impl Use {
     fn hours_per_charge(&self) -> Option<f64> {
         let hours = self.secs / 3600.0;
-        (hours >= MIN_HOURS && self.drop >= MIN_DROP).then(|| 100.0 * hours / self.drop)
+        (hours >= MIN_HOURS && self.drop >= MIN_DROP).then_some(100.0 * hours / self.drop)
     }
 }
 
@@ -205,7 +205,7 @@ pub fn summary(entries: &[Entry], now: u64) -> Summary {
         .filter_map(|(&hz, u)| Some(RateLife { hz, hours: u.hours_per_charge()?, measured_hours: u.secs / 3600.0 }))
         .collect::<Vec<_>>();
     let asleep_hours = asleep.secs / 3600.0;
-    let standby_per_day = (asleep_hours >= 12.0).then(|| asleep.drop / asleep_hours * 24.0);
+    let standby_per_day = (asleep_hours >= 12.0).then_some(asleep.drop / asleep_hours * 24.0);
 
     // Typical use: the last two weeks, or as much of them as the log covers. Time the PC was off
     // counts as days without use, which is what they were.
@@ -214,7 +214,7 @@ pub fn summary(entries: &[Entry], now: u64) -> Summary {
     let last = entries.last().map_or(first.t, |e| e.t);
     let covered = last.saturating_sub(first.t.max(recent_from)) as f64 / DAY as f64;
     let recent_secs: f64 = recent.values().map(|u| u.secs).sum();
-    let awake_per_day = (covered >= 1.0 && recent_secs > 0.0).then(|| recent_secs / 3600.0 / covered);
+    let awake_per_day = (covered >= 1.0 && recent_secs > 0.0).then_some(recent_secs / 3600.0 / covered);
     let usual_hz = recent.iter().max_by(|a, b| a.1.secs.total_cmp(&b.1.secs)).map(|(&hz, _)| hz);
     let days_per_charge = (|| {
         let per_hour = 100.0 / life.iter().find(|l| Some(l.hz) == usual_hz)?.hours;
