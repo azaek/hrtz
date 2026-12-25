@@ -15,7 +15,7 @@ use parking_lot::{Mutex, RwLock, RwLockReadGuard};
 use serde::{Deserialize, Serialize};
 
 use super::model::{Capabilities, Settings};
-use super::{Driver, Finder, Follow};
+use super::{Driver, Finder, Follow, Reading};
 use crate::battery::{Estimator, Saved};
 use crate::battery_log::{BatteryLog, Entry};
 
@@ -410,6 +410,17 @@ impl Worker {
             return Ok(());
         }
         let r = self.drive(|d, _| d.battery())?;
+        let level = if r.steady { r.level.min(100) } else { self.estimate(&r) };
+        let b = Battery { level, raw_level: r.level, charging: r.charging, millivolts: r.millivolts };
+        self.last_battery_poll = Instant::now();
+        self.board.set(|s| s.battery = Some(b));
+        self.board.publish(None);
+        self.log_battery();
+        Ok(())
+    }
+
+    /// The level to show for `r`, from the estimate, which is saved when it changes.
+    fn estimate(&mut self, r: &Reading) -> u8 {
         let before = self.battery.saved().map(|s| s.level);
         let mv = if r.by_voltage { r.millivolts } else { 0 };
         let level = self.battery.update(r.level, r.charging, mv, SystemTime::now());
@@ -418,12 +429,7 @@ impl Worker {
         {
             let _ = std::fs::write(f, serde_json::to_vec(&saved).unwrap_or_default());
         }
-        let b = Battery { level, raw_level: r.level, charging: r.charging, millivolts: r.millivolts };
-        self.last_battery_poll = Instant::now();
-        self.board.set(|s| s.battery = Some(b));
-        self.board.publish(None);
-        self.log_battery();
-        Ok(())
+        level
     }
 
     fn require_online(&mut self) -> Result<()> {

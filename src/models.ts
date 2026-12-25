@@ -105,6 +105,8 @@ export const artOf = (key: string | null | undefined, variant?: number | null): 
   if (mid !== undefined) return MODEL_ART[mid];
   const atk = key && /^(?:compx|sim)\/(\d+-\d+)$/.exec(key)?.[1];
   if (atk && ATK_ART[atk]) return ATK_ART[atk];
+  const bitmouse = key && /^(?:sim\/)?bitmouse\/(\d+-\d+)$/.exec(key)?.[1];
+  if (bitmouse && BITMOUSE_ART[bitmouse]) return BITMOUSE_ART[bitmouse];
   const usb = key && /^(?:hidpp|sim)\/([0-9a-f]{4})(?:\/|$)/.exec(key)?.[1];
   const looks = usb ? LOGITECH_ART[usb] : undefined;
   return looks && (looks[variant ?? 0] ?? looks[0]);
@@ -149,6 +151,12 @@ const ATK_ART: Record<string, ModelArt> = {
       { name: "R1", image: atkR1Black, size: [298, 263] as [number, number], hotspots: {}, get view() { return t("viewed from above"); } },
     ]),
   ),
+};
+
+/** An ATK on its BITMOUSE protocol, by its CID and MID there (not CompX's): the picture ATK's app
+ *  shows for it, as above. The VXE R1 S NK is in VXE's R1 line. */
+const BITMOUSE_ART: Record<string, ModelArt> = {
+  "2-9": { name: "R1", image: atkR1Black, size: [298, 263], hotspots: {}, get view() { return t("viewed from above"); } },
 };
 
 /** Logitech's top view from G HUB, turned into the frame above, with G HUB's button markers moved

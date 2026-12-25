@@ -347,7 +347,7 @@ mod driver {
         assert!(!caps.long_range && caps.sensor_angle_deg.is_none() && caps.buttons.is_none());
         let set = r.settings();
         assert_eq!(set.polling_hz, Some(1000));
-        assert_eq!(dpis(&set), [400, 800, 1600, 3200, 0, 0, 0, 0]);
+        assert_eq!(dpis(&set), [400, 800, 1600, 3200, 1600, 1600, 1600, 1600], "those after, as they'd be added");
         assert_eq!((set.dpi_stage_count, set.dpi_stage), (Some(4), Some(1)));
         assert_eq!(set.stages.as_ref().unwrap()[2].color, "#0000FF");
         assert_eq!(set.debounce_ms, Some(2));
@@ -477,7 +477,20 @@ mod driver {
             })
             .unwrap();
         assert_eq!(s.dpi_stage_count, Some(5));
-        assert_eq!(dpis(&s)[..6], [400, 800, 1600, 3200, 6400, 0]);
+        assert_eq!(dpis(&s)[..6], [400, 800, 1600, 3200, 6400, 1600]);
+    }
+
+    #[test]
+    fn a_stage_brought_into_use_by_its_count_alone_gets_the_dpi_atk_s_app_gives_it() {
+        // As a check tries one more stage (#61): only the count changes.
+        let mut r = Rig::new(Sim::r1s(false));
+        let colour = r.stage(4).2;
+        let s = r.apply(|s| s.dpi_stage_count = Some(5)).unwrap();
+        assert_eq!(s.dpi_stage_count, Some(5));
+        assert_eq!(r.stage(4), (1600, 1600, colour), "1,600 DPI, its colour kept");
+        let s = r.apply(|s| s.dpi_stage_count = Some(4)).unwrap();
+        assert_eq!(s.dpi_stage_count, Some(4));
+        assert_eq!(r.stage(4).0, 0, "put back, it ends the cycle again");
     }
 
     #[test]
@@ -562,6 +575,27 @@ mod driver {
         }
         r.w.drain_unsolicited();
         assert_eq!(r.settings().polling_hz, Some(125), "changed while it slept");
+    }
+
+    #[test]
+    fn through_its_receiver_the_mouse_is_asked_nothing_while_it_tells_nothing() {
+        // Asked every second, it didn't sleep (#61); ATK's app only listens.
+        let mut r = Rig::new(Sim::r1s(true));
+        r.mouse.lock().memory[1] = 3;
+        let (from, _) = r.mark();
+        for _ in 0..5 {
+            r.w.drain_unsolicited();
+        }
+        assert!(r.sent_since(from).is_empty());
+        assert_eq!(r.settings().dpi_stage, Some(1));
+    }
+
+    #[test]
+    fn its_own_battery_level_is_shown_on_the_charger_as_it_says() {
+        // ATK's level doesn't jump on a charger: 66 on the cable, 67 just after on the receiver (#61).
+        let r = Rig::new(Sim { battery: 66, charging: 1, ..Sim::r1s(false) });
+        let b = r.state().battery.unwrap();
+        assert_eq!((b.level, b.raw_level, b.charging), (66, 66, true));
     }
 
     #[test]

@@ -171,6 +171,9 @@ pub struct Reading {
     /// The level is to come from the millivolts, by the vendor curve the estimate knows (Zaopin's);
     /// otherwise `level` is the mouse's own, or its driver's.
     pub by_voltage: bool,
+    /// The mouse's own level doesn't jump when a charger goes in (ATK's BITMOUSE mice): it's shown
+    /// as read, as the maker's app shows it, without the estimate.
+    pub steady: bool,
 }
 
 /// What the engine does after a driver took in what the mouse reported by itself.
