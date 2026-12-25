@@ -224,7 +224,7 @@ fn get_state(ctx: State<'_, Arc<Ctx>>) -> DeviceState {
     ctx.hub.primary_state()
 }
 
-/// Every connection's state.
+/// Each mouse's state, once (one on its receiver and its cable as it is where it's awake).
 #[tauri::command]
 fn get_states(ctx: State<'_, Arc<Ctx>>) -> Vec<DeviceState> {
     ctx.hub.states()
