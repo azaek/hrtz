@@ -1138,7 +1138,7 @@ impl Driver for Connected {
             mv = t.request(volts, 0x00, &[]).map(|r| voltage(&r)).unwrap_or(0);
         }
         let level = percent.ok_or_else(|| anyhow!("The mouse didn't say how full its battery is."))?;
-        Ok(Reading { level, charging: charge.charging(), millivolts: mv, by_voltage: false })
+        Ok(Reading { level, charging: charge.charging(), millivolts: mv, by_voltage: false, steady: false })
     }
 
     fn changes(&mut self, board: &Board, loaded: bool) -> Result<Follow> {

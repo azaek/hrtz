@@ -846,6 +846,7 @@ impl Driver for Connected {
                 charging: d[1] != 0,
                 millivolts: if r[5] >= 4 { u16::from_be_bytes([d[2], d[3]]) } else { 0 },
                 by_voltage: false,
+                steady: false,
             });
         }
         Ok(Reading {
@@ -853,6 +854,7 @@ impl Driver for Connected {
             charging: d[1] != 0,
             millivolts: u16::from_be_bytes([d[2], d[3]]),
             by_voltage: true,
+            steady: false,
         })
     }
 

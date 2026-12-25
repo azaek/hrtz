@@ -7,7 +7,7 @@ Notes for the next version go under `## Unreleased`. Releasing it gives that hea
 ## Unreleased
 
 ### New
-- The VXE R1 S NK, on its cable or its NearLink receiver: its DPI stages with their colours and the DPI light, polling rate, sensor mode, debounce, sleep time, motion sync, angle snapping, ripple control and battery. Not tested yet: its Not tested badge runs the check. Thanks to @mycustomusername for the reports.
+- The VXE R1 S NK, on its cable or its NearLink receiver: its DPI stages with their colours and the DPI light, polling rate, sensor mode, debounce, sleep time, motion sync, angle snapping, ripple control and battery, with ATK's picture of VXE's R1, whose shape it shares. Not tested yet: its Not tested badge runs the check. Thanks to @mycustomusername for the reports.
 
 ### Improved
 - A Zaopin Z2 that answers with model ID 2 is now tested, like the one tested before, which answers with 11. A check on a real one passed on its 4K receiver and its cable: its DPI stages, their colour and the DPI light, polling rate, lift-off distance, sensor mode, debounce, motion sync, angle snapping, ripple control, peak performance timeout and the onboard profiles, with each of its six buttons seen. Thanks to @getadero for the check.
@@ -15,6 +15,7 @@ Notes for the next version go under `## Unreleased`. Releasing it gives that hea
 - Inspect a mouse can also read ATK's and VXE's newer mice, such as the ATK ZERO and ATK A9 3.0 NK, on a cable or through their receiver. As with Holtek's, it only reads them.
 
 ### Fixed
+- With a mouse's receiver and its cable both plugged in, a change could go to the receiver after the mouse had moved to its cable, and fail saying the mouse was asleep. hrtz now follows the mouse on the connection it's using: its changes, the window, the tray and the HUD. Thanks to @mycustomusername for the report.
 - The Ukrainian translation reads more naturally: Rapid fire is "Автоклік", as in Russian, instead of a word-for-word "Швидкий вогонь", the connection check calls stutters "ривки", and Use for other apps, the scroll wheel check and the sensor angle are reworded. Thanks to @elist-exe for the reports.
 - Longer translations are no longer cut off in the sidebar's connection line or under the figures on Your week: they wrap to a second line. Labels on the Buttons page's tiles stay centred when they wrap, and the Z2 and Z2 MAX pictures no longer show a faint square behind them. Thanks to @elist-exe for the reports.
 

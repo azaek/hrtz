@@ -78,23 +78,6 @@ pub fn family_of(key: &str) -> Option<&'static str> {
     (usb.len() == 4 && usb.chars().all(|c| c.is_ascii_hexdigit())).then_some("hidpp")
 }
 
-#[cfg(test)]
-mod family_tests {
-    use super::family_of;
-
-    #[test]
-    fn a_keys_family_is_told_by_its_shape() {
-        assert_eq!(family_of("compx/7-4"), Some("compx"));
-        assert_eq!(family_of("sim/7-3"), Some("compx"));
-        assert_eq!(family_of("hidpp/c094/43c2f6b0"), Some("hidpp"));
-        assert_eq!(family_of("sim/c09b/5e6f7081"), Some("hidpp"));
-        assert_eq!(family_of("bitmouse/2-9"), Some("bitmouse"));
-        assert_eq!(family_of("sim/bitmouse/2-9"), Some("bitmouse"));
-        assert_eq!(family_of("sim/what"), None);
-        assert_eq!(family_of(""), None);
-    }
-}
-
 /// A finder not asking yet, on purpose: a mouse that didn't answer is left alone until it's used
 /// (asking a sleeping one can wake it). The reason it didn't answer was logged already.
 #[derive(Debug)]
@@ -171,6 +154,9 @@ pub struct Reading {
     /// The level is to come from the millivolts, by the vendor curve the estimate knows (Zaopin's);
     /// otherwise `level` is the mouse's own, or its driver's.
     pub by_voltage: bool,
+    /// The mouse's own level doesn't jump when a charger goes in (ATK's BITMOUSE mice): it's shown
+    /// as read, as the maker's app shows it, without the estimate.
+    pub steady: bool,
 }
 
 /// What the engine does after a driver took in what the mouse reported by itself.
@@ -259,4 +245,21 @@ pub trait Driver: Send {
 
 fn unsupported<T>() -> Result<T> {
     bail!("This mouse can't do that.")
+}
+
+#[cfg(test)]
+mod family_tests {
+    use super::family_of;
+
+    #[test]
+    fn a_keys_family_is_told_by_its_shape() {
+        assert_eq!(family_of("compx/7-4"), Some("compx"));
+        assert_eq!(family_of("sim/7-3"), Some("compx"));
+        assert_eq!(family_of("hidpp/c094/43c2f6b0"), Some("hidpp"));
+        assert_eq!(family_of("sim/c09b/5e6f7081"), Some("hidpp"));
+        assert_eq!(family_of("bitmouse/2-9"), Some("bitmouse"));
+        assert_eq!(family_of("sim/bitmouse/2-9"), Some("bitmouse"));
+        assert_eq!(family_of("sim/what"), None);
+        assert_eq!(family_of(""), None);
+    }
 }

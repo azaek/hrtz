@@ -20,8 +20,8 @@ use crate::mice::model::{
 };
 use crate::mice::{Board, DeviceEvent, DeviceState, Driver, Follow, Reading};
 
-/// How often the stage in use is read, for a press of the DPI button. Each time in the tests,
-/// where no time passes.
+/// How often the stage in use is read on the cable, for a press of the DPI button. Each time in
+/// the tests, where no time passes.
 #[cfg(not(test))]
 const STAGE_EVERY: Duration = Duration::from_secs(1);
 #[cfg(test)]
@@ -34,6 +34,8 @@ const RATES: [u32; 7] = [125, 250, 500, 1000, 2000, 4000, 8000];
 /// mouse keeps them.
 const BRIGHTNESS: [(u8, u8); 3] = [(1, 85), (5, 170), (10, 255)];
 const SPEED: [(u8, u8); 3] = [(1, 10), (3, 15), (5, 20)];
+/// The DPI ATK's app gives a stage it adds: a stage after the last has none.
+const NEW_STAGE_DPI: u16 = 1600;
 
 /// What meeting the mouse on a channel found.
 pub(super) enum Met {
@@ -208,7 +210,14 @@ impl Connected {
         }
     }
 
-    /// The settings the mouse holds, as hrtz shows them.
+    /// The DPI a stage brought into use gets, as ATK's app adds one.
+    fn new_stage_dpi(&self) -> u16 {
+        let (min, max, _) = self.model.dpi;
+        NEW_STAGE_DPI.clamp(min as u16, max as u16)
+    }
+
+    /// The settings the mouse holds, as hrtz shows them. A stage after the last, which has no DPI,
+    /// shows the one it would get if brought into use.
     fn settings(&self, c: &p::Config, t: &p::Table, mode: u8, light: p::Light) -> Settings {
         let count = t.count().max(1);
         Settings {
@@ -219,7 +228,7 @@ impl Connected {
                 t.stages
                     .iter()
                     .map(|s| DpiStage {
-                        dpi: s.x as u32,
+                        dpi: u32::from(if s.x == 0 { self.new_stage_dpi() } else { s.x }),
                         color: format!("#{:02X}{:02X}{:02X}", s.rgb[0], s.rgb[1], s.rgb[2]),
                     })
                     .collect(),
@@ -253,9 +262,9 @@ impl Connected {
         Ok(settings)
     }
 
-    /// The DPI table `new` asks for, from the one the mouse holds: the stages in use set, and those
-    /// after them cleared (their colour kept), so the DPI button stops there, as ATK's app leaves
-    /// them.
+    /// The DPI table `new` asks for, from the one the mouse holds: the stages in use set (one
+    /// brought into use without a DPI gets ATK's app's), and those after them cleared (their
+    /// colour kept), so the DPI button stops there, as ATK's app leaves them.
     fn table_for(&self, new: &Settings, now: &p::Table) -> Result<(Vec<p::Stage>, u8)> {
         let dpi = self.caps.dpi.as_ref().ok_or_else(|| anyhow!("This mouse has no DPI stages."))?;
         let count = new.dpi_stage_count.map_or(now.count().max(1), usize::from);
@@ -280,8 +289,9 @@ impl Connected {
                 *stage = p::Stage { x, y, rgb };
             }
         }
-        if stages.iter().take(count).any(|s| s.x == 0) {
-            bail!("Each DPI stage in use needs a DPI.");
+        let added = self.new_stage_dpi();
+        for stage in stages.iter_mut().take(count).filter(|s| s.x == 0) {
+            (stage.x, stage.y) = (added, added);
         }
         for after in stages.iter_mut().skip(count) {
             after.x = 0;
@@ -457,11 +467,13 @@ impl Driver for Connected {
         let level = level.and_then(|d| d.first().copied()).filter(|l| *l <= 100);
         let level = level.ok_or_else(|| anyhow!("The mouse didn't say how full its battery is."))?;
         let charging = charging.and_then(|d| d.first().copied()).is_some_and(|c| c != 0);
-        Ok(Reading { level, charging, millivolts: 0, by_voltage: false })
+        Ok(Reading { level, charging, millivolts: 0, by_voltage: false, steady: true })
     }
 
-    /// What the mouse told by itself (a press of its DPI button, waking), then the stage in use,
-    /// read every second while it's awake in case it didn't tell.
+    /// What the mouse told by itself (a press of its DPI button, waking), then the stage in use
+    /// when it told of one. On its cable the stage is also read every second, in case it didn't
+    /// tell; through its receiver it isn't, as ATK's app doesn't ask: asking that often keeps the
+    /// mouse from sleeping.
     fn changes(&mut self, board: &Board, loaded: bool) -> Result<Follow> {
         let mut told = Vec::new();
         let mut buf = [0u8; READ_LEN];
@@ -482,10 +494,9 @@ impl Driver for Connected {
         if told.iter().any(|t| [p::TOLD_PROFILE, p::TOLD_AWAKE].contains(t)) {
             return Ok(Follow { load: true, ..Default::default() });
         }
-        if told.contains(&p::TOLD_DPI) {
-            self.stage_read = None;
-        }
-        if !loaded || !board.read().online || self.stage_read.is_some_and(|t| t.elapsed() < STAGE_EVERY) {
+        let due = told.contains(&p::TOLD_DPI)
+            || (!self.receiver && self.stage_read.is_none_or(|t| t.elapsed() >= STAGE_EVERY));
+        if !loaded || !board.read().online || !due {
             return Ok(Follow::default());
         }
         self.stage_read = Some(Instant::now());
