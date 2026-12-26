@@ -368,8 +368,14 @@ impl Worker {
         if let Some(key) = key {
             self.battery_of(&key);
         }
-        if self.drive(|d, _| d.online())? {
-            self.load()?;
+        if self.drive(|d, _| d.online())?
+            && let Err(e) = self.load()
+        {
+            // Found asleep only when read (its receiver still linked to it, #61): kept, and waited
+            // for as any mouse asleep, rather than let go and found again.
+            if self.driver.is_none() || self.drive(|d, _| d.online())? {
+                return Err(e);
+            }
         }
         Ok(())
     }

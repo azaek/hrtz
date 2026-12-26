@@ -66,7 +66,12 @@ pub(super) fn meet(mut link: Box<dyn Link>, receiver: bool, prefix: &str, board:
     let Some(model) = models::model(cid, mid) else {
         return Ok(Met::Other(Some((cid, mid))));
     };
-    let caps = capabilities(model, receiver, kind);
+    // Where its receiver is plugged in: a mouse used there is awake.
+    #[cfg(windows)]
+    let port = board.read().port.as_ref().map(|p| p.path.clone());
+    #[cfg(not(windows))]
+    let port: Option<String> = None;
+    let caps = Capabilities { wake_by_input: receiver && port.is_some(), ..capabilities(model, receiver, kind) };
     board.set(|s| {
         *s = DeviceState {
             key: Some(format!("{prefix}/{cid}-{mid}")),
@@ -91,6 +96,11 @@ pub(super) fn meet(mut link: Box<dyn Link>, receiver: bool, prefix: &str, board:
         lost: false,
         trace: VecDeque::new(),
         stage_read: None,
+        told: Vec::new(),
+        asleep: None,
+        woke: false,
+        linked: true,
+        port,
     })))
 }
 
@@ -145,10 +155,23 @@ struct Connected {
     trace: VecDeque<Value>,
     /// When the stage in use was last read.
     stage_read: Option<Instant>,
+    /// What the mouse told by itself, not yet followed.
+    told: Vec<u8>,
+    /// Since when it's been asleep behind its receiver while the receiver still holds its link: as
+    /// it told, or as it didn't answer. The receiver keeps the link for 10 to 20 minutes after the
+    /// mouse sleeps (#61).
+    asleep: Option<Instant>,
+    /// It woke, or told of a change that means reading it again.
+    woke: bool,
+    /// The receiver held its link when last asked.
+    linked: bool,
+    /// Its receiver's USB port, where raw input tells it's used.
+    port: Option<String>,
 }
 
 impl Connected {
-    /// Ask through `f`, keeping what was said; a failed channel is a lost one.
+    /// Ask through `f`, keeping what was said and what the mouse told meanwhile; a failed channel
+    /// is a lost one.
     fn asking<T>(&mut self, f: impl FnOnce(&mut Asking) -> Result<T>) -> Result<T> {
         let mut a = Asking::new(&mut *self.link, self.receiver);
         let r = f(&mut a);
@@ -159,7 +182,25 @@ impl Connected {
             }
             self.trace.push_back(entry);
         }
+        for what in a.told {
+            self.hear(what);
+        }
         r
+    }
+
+    /// Take in what the mouse told by itself. Through its receiver it's asleep from when it says so
+    /// until it tells anything else, as ATK's app has it.
+    fn hear(&mut self, what: u8) {
+        match what {
+            p::TOLD_ASLEEP if self.receiver => (self.asleep, self.woke) = (Some(Instant::now()), false),
+            p::TOLD_DPI | p::TOLD_PROFILE | p::TOLD_AWAKE => {
+                // A press of its DPI button only needs the stage read, unless it was asleep.
+                self.woke |= self.asleep.is_some() || what != p::TOLD_DPI;
+                self.asleep = None;
+            }
+            _ => {}
+        }
+        self.told.push(what);
     }
 
     fn config(&mut self) -> Result<p::Config> {
@@ -437,7 +478,9 @@ impl Driver for Connected {
     }
 
     /// On its cable the mouse is always there. Through its receiver, the receiver is asked whether
-    /// it's linked: the mouse itself isn't asked, so asking doesn't wake it.
+    /// it's linked: the mouse itself isn't asked, so asking doesn't wake it. Linked, it can still be
+    /// asleep: it said so, or it didn't answer. It's awake once it tells anything or is used. Once
+    /// the receiver lets go of it, the link says, and the mouse is awake when linked again.
     fn online(&mut self) -> Result<bool> {
         if !self.receiver {
             return Ok(true);
@@ -446,12 +489,27 @@ impl Driver for Connected {
         if self.lost {
             return Err(linked.err().unwrap_or_else(|| anyhow!("The receiver is gone.")));
         }
-        Ok(linked?.and_then(|d| d.first().copied()).is_some_and(|l| l != 0))
+        let linked = linked?.and_then(|d| d.first().copied()).is_some_and(|l| l != 0);
+        let used = |t| self.port.as_deref().is_some_and(|port| crate::mice::input::since(port, t));
+        if !linked {
+            self.asleep = None;
+        } else if !self.linked || self.asleep.is_some_and(used) {
+            (self.asleep, self.woke) = (None, true);
+        }
+        self.linked = linked;
+        Ok(linked && self.asleep.is_none())
     }
 
+    /// Through its receiver, a mouse that doesn't answer while linked is asleep (hrtz opened while
+    /// it slept, #61), unless it just woke: then it's given another try.
     fn load(&mut self, board: &Board) -> Result<()> {
-        let firmware = self.asking(|a| a.ask("version", p::VERSION, &[]))?.as_deref().and_then(p::version);
-        self.show(board)?;
+        let woke = std::mem::take(&mut self.woke);
+        let read = self.asking(|a| a.ask("version", p::VERSION, &[]));
+        let read = read.and_then(|version| self.show(board).map(|_| version));
+        if read.is_err() && self.receiver && !self.lost && !woke {
+            self.asleep = Some(Instant::now());
+        }
+        let firmware = read?.as_deref().and_then(p::version);
         self.stage_read = Some(Instant::now());
         board.set(|s| {
             s.online = true;
@@ -470,12 +528,11 @@ impl Driver for Connected {
         Ok(Reading { level, charging, millivolts: 0, by_voltage: false, steady: true })
     }
 
-    /// What the mouse told by itself (a press of its DPI button, waking), then the stage in use
-    /// when it told of one. On its cable the stage is also read every second, in case it didn't
-    /// tell; through its receiver it isn't, as ATK's app doesn't ask: asking that often keeps the
-    /// mouse from sleeping.
+    /// What the mouse told by itself (a press of its DPI button, falling asleep, waking), then the
+    /// stage in use when it told of one. On its cable the stage is also read every second, in case
+    /// it didn't tell; through its receiver it isn't, as ATK's app doesn't ask: asking that often
+    /// keeps the mouse from sleeping.
     fn changes(&mut self, board: &Board, loaded: bool) -> Result<Follow> {
-        let mut told = Vec::new();
         let mut buf = [0u8; READ_LEN];
         for _ in 0..64 {
             let n = self.link.read(&mut buf, Duration::ZERO);
@@ -488,10 +545,14 @@ impl Driver for Connected {
             }
             // Past its report ID, as a request: a sum, then 0x73 and what it tells.
             if n >= 4 && buf[0] == p::REPORT_ID && buf[2] == p::TOLD {
-                told.push(buf[3]);
+                self.hear(buf[3]);
             }
         }
-        if told.iter().any(|t| [p::TOLD_PROFILE, p::TOLD_AWAKE].contains(t)) {
+        let told = std::mem::take(&mut self.told);
+        if self.asleep.is_some() {
+            return Ok(Follow::default());
+        }
+        if self.woke {
             return Ok(Follow { load: true, ..Default::default() });
         }
         let due = told.contains(&p::TOLD_DPI)

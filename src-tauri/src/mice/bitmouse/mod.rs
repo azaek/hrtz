@@ -252,12 +252,14 @@ struct Asking<'a> {
     unanswered: usize,
     /// The channel failed: the device is gone.
     failed: bool,
+    /// What the mouse told by itself (`p::TOLD`) while an answer was waited for.
+    told: Vec<u8>,
 }
 
 impl<'a> Asking<'a> {
     fn new(link: &'a mut dyn Link, receiver: bool) -> Self {
         let target = if receiver { p::TARGET_MOUSE } else { p::TARGET_DEVICE };
-        Self { link, target, asked: Vec::new(), unanswered: 0, failed: false }
+        Self { link, target, asked: Vec::new(), unanswered: 0, failed: false, told: Vec::new() }
     }
 
     /// Input reports left from before: not answers to anything asked here.
@@ -320,6 +322,11 @@ impl<'a> Asking<'a> {
             // Another report, or an answer to something else (the receiver tells the mouse's
             // changes on report 8 too): not this one's.
             if n < 2 || buf[0] != p::REPORT_ID {
+                continue;
+            }
+            // Something it told by itself, meanwhile: kept, so a sleep or a wake isn't missed.
+            if n >= 4 && buf[2] == p::TOLD {
+                self.told.push(buf[3]);
                 continue;
             }
             match p::answer(&buf[1..n]) {
