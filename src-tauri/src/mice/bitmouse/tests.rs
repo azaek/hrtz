@@ -577,6 +577,123 @@ mod driver {
         assert_eq!(r.settings().polling_hz, Some(125), "changed while it slept");
     }
 
+    /// The mouse falls asleep behind its receiver, which keeps its link: it answers nothing more.
+    fn doze(r: &Rig) {
+        let mut m = r.mouse.lock();
+        m.falls_asleep_after = Some(m.sent.len());
+    }
+
+    fn only_the_receiver_asked(r: &Rig, from: usize) -> bool {
+        r.sent_since(from).iter().all(|&(_, target)| target == p::TARGET_DEVICE)
+    }
+
+    #[test]
+    fn asleep_from_when_it_says_so_though_its_receiver_keeps_its_link() {
+        // The receiver kept the link 10 to 20 minutes after the mouse slept, and hrtz showed it awake
+        // till then; each change failed (#61). ATK's app goes by what the mouse tells.
+        let mut r = Rig::new(Sim::r1s(true));
+        doze(&r);
+        r.mouse.lock().tell(p::TOLD_ASLEEP);
+        r.w.drain_unsolicited();
+        r.w.housekeeping();
+        let s = r.state();
+        assert!(s.connected && !s.online);
+        let (from, _) = r.mark();
+        let e = r.apply(|s| s.polling_hz = Some(500)).unwrap_err();
+        assert!(e.to_string().contains("asleep"), "{e:#}");
+        assert!(only_the_receiver_asked(&r, from), "the mouse isn't asked");
+
+        {
+            let mut m = r.mouse.lock();
+            m.falls_asleep_after = None;
+            m.config[2] = 3;
+            m.tell(p::TOLD_AWAKE);
+        }
+        r.w.drain_unsolicited();
+        assert!(r.state().online);
+        assert_eq!(r.settings().polling_hz, Some(125), "read again on waking");
+    }
+
+    #[test]
+    fn a_sleep_it_tells_of_while_something_else_is_asked_is_kept() {
+        let mut r = Rig::new(Sim::r1s(true));
+        doze(&r);
+        // It comes in while the receiver is asked whether it's linked.
+        r.mouse.lock().tell(p::TOLD_ASLEEP);
+        r.w.housekeeping();
+        assert!(!r.state().online);
+    }
+
+    #[test]
+    fn opened_while_it_sleeps_it_is_kept_asleep_until_it_wakes() {
+        // Who it is came, then nothing more: it was let go of and met again every 1.5 s, shown asleep
+        // and not connected in turn (#61).
+        let mut r = Rig::new(Sim { falls_asleep_after: Some(3), ..Sim::r1s(true) });
+        let s = r.state();
+        assert!(s.connected && !s.online);
+        let (from, _) = r.mark();
+        for _ in 0..10 {
+            r.w.housekeeping();
+            r.w.drain_unsolicited();
+        }
+        assert!(r.seen.lock().iter().all(|(s, _)| s.connected), "never shown as not connected");
+        assert!(only_the_receiver_asked(&r, from), "the mouse isn't asked again");
+
+        r.mouse.lock().falls_asleep_after = None;
+        r.mouse.lock().tell(p::TOLD_AWAKE);
+        r.w.drain_unsolicited();
+        let s = r.state();
+        assert!(s.online && s.settings.is_some() && s.battery.is_some());
+    }
+
+    #[test]
+    fn asleep_and_then_let_go_of_by_its_receiver_it_is_awake_once_linked_again() {
+        let mut r = Rig::new(Sim::r1s(true));
+        doze(&r);
+        r.mouse.lock().tell(p::TOLD_ASLEEP);
+        r.w.drain_unsolicited();
+        r.w.housekeeping();
+        r.mouse.lock().asleep = true;
+        r.w.housekeeping();
+        assert!(!r.state().online);
+        {
+            let mut m = r.mouse.lock();
+            (m.asleep, m.falls_asleep_after) = (false, None);
+            m.config[2] = 3;
+        }
+        r.w.housekeeping();
+        assert!(r.state().online);
+        assert_eq!(r.settings().polling_hz, Some(125));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn asleep_it_is_awake_once_used_should_it_not_say() {
+        let port = "PCIROOT(0)#TEST(bitmouse-asleep)";
+        let mut r = Rig::new(Sim { port: Some(port.into()), ..Sim::r1s(true) });
+        assert!(r.state().capabilities.unwrap().wake_by_input, "raw input is followed for it");
+        doze(&r);
+        r.mouse.lock().tell(p::TOLD_ASLEEP);
+        r.w.drain_unsolicited();
+        r.w.housekeeping();
+        r.mouse.lock().falls_asleep_after = None;
+        r.w.housekeeping();
+        assert!(!r.state().online, "not used yet");
+        crate::mice::input::note(port);
+        r.w.housekeeping();
+        assert!(r.state().online);
+    }
+
+    #[test]
+    fn on_its_cable_it_is_never_taken_as_asleep() {
+        let mut r = Rig::new(Sim::r1s(false));
+        assert!(!r.state().capabilities.unwrap().wake_by_input);
+        r.mouse.lock().tell(p::TOLD_ASLEEP);
+        r.w.drain_unsolicited();
+        r.w.housekeeping();
+        assert!(r.state().online);
+    }
+
     #[test]
     fn through_its_receiver_the_mouse_is_asked_nothing_while_it_tells_nothing() {
         // Asked every second, it didn't sleep (#61); ATK's app only listens.

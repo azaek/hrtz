@@ -52,6 +52,8 @@ pub struct Sim {
     pub ignores: Vec<u8>,
     /// Before each answer, it says it's still at it (status 2).
     pub busy: bool,
+    /// The USB port it's on, as Windows names it.
+    pub port: Option<String>,
     /// Every request, as sent.
     pub sent: Vec<Vec<u8>>,
     pub(super) waiting: VecDeque<Vec<u8>>,
@@ -104,6 +106,7 @@ impl Sim {
             refuses: Vec::new(),
             ignores: Vec::new(),
             busy: false,
+            port: None,
             sent: Vec::new(),
             waiting: VecDeque::new(),
             last: [0x5A; ANSWER_LEN],
@@ -323,7 +326,12 @@ pub struct SimFinder {
 
 impl Finder for SimFinder {
     fn find(&mut self, board: &Board) -> Result<Box<dyn Driver>> {
-        let receiver = self.mouse.lock().receiver;
+        let (receiver, _port) = {
+            let m = self.mouse.lock();
+            (m.receiver, m.port.clone())
+        };
+        #[cfg(windows)]
+        board.set(|s| s.port = _port.map(|path| crate::usb::UsbPort { path, hubs: 0 }));
         let met = driver::meet(Box::new(Shared(self.mouse.clone())), receiver, "sim/bitmouse", board)?;
         self.asleep = matches!(met, Met::Asleep);
         match met {
