@@ -300,9 +300,12 @@ export function useParticipate() {
     const simulated = !!device.key?.startsWith("sim/");
     // With one DPI stage, a DPI button has no stage to move to (Mayank_j's Z11, 2026-11-12).
     const oneStage = (a: ButtonAction | undefined) => a?.kind === "dpi" && device.settings?.dpiStageCount === 1;
+    // On a model hrtz doesn't know yet, it doesn't read the DPI stage, so a press can't show
+    // (krafenx's ZPW MAX, issue #71).
+    const noStage = (a: ButtonAction | undefined) => a?.kind === "dpi" && device.settings?.dpiStage == null;
     const seenBy = (a: ButtonAction | undefined) => {
       const by = seenOn(a);
-      return (simulated && by === "state") || oneStage(a) ? null : by;
+      return (simulated && by === "state") || oneStage(a) || noStage(a) ? null : by;
     };
     // Where hrtz sets no buttons yet (an ATK) but follows the DPI button, that one is asked for:
     // seen by the stage changing.
@@ -316,6 +319,7 @@ export function useParticipate() {
           shown: () => actionLabel(actions[i] ?? { kind: "disabled" }),
           seen: seenBy(actions[i]) === null ? null : false,
           ...(oneStage(actions[i]) && { why: msg("only one DPI stage is on, so a press changes nothing") }),
+          ...(noStage(actions[i]) && { why: msg("hrtz doesn't read this model's DPI stage yet, so a press can't be seen") }),
         }));
     Object.assign(run.current, {
       key: device.key ?? null,
