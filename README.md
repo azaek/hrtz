@@ -14,6 +14,7 @@ in place of their own "Mouse Drive Beta" app, and Logitech's PRO X SUPERLIGHT, w
 | Zaopin Z2 MAX | Not tested yet |
 | Zaopin Z2 mini | Not tested yet |
 | Zaopin Z2 mini MAX | Not tested yet |
+| Zaopin ZPW MAX | Not tested yet |
 | Zaopin Z11 | Not tested yet |
 | Logitech PRO X SUPERLIGHT | Tested |
 | Logitech PRO X SUPERLIGHT 2 | Not tested yet |
@@ -223,6 +224,7 @@ Thanks to everyone who has tested a mouse:
 - [whyshhnuv](https://github.com/whyshhnuv): Logitech G304
 - [bwyao](https://github.com/bwyao): Logitech PRO X SUPERLIGHT 2c
 - [AkshayGunplay](https://github.com/AkshayGunplay): VXE R1 PRO (PAW3395)
+- [krafenx](https://github.com/krafenx): Zaopin ZPW MAX
 
 ## What it does
 

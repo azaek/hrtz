@@ -21,8 +21,10 @@ pub fn is_zaopin(cid: u8, mid: u8) -> bool {
 /// from its owner's report (Mayank_j, 2026-11-12) and Zaopin's web app (Control HUB WEB,
 /// controlhub.top/zaopin: its cfg.json and sensor.json, 2026-11-13). MID 11 is a Z2 too, by its
 /// owner's report (issue #19, 2026-11-17, on a 4K receiver, firmware 2.17): the web app groups it
-/// with MID 10, a PAW3395 to 26,000 DPI with the same settings as MIDs 1 to 3. The web app lists
-/// more models (7, 8, 10, 12 to 16) without names; hrtz doesn't know them yet.
+/// with MID 10, a PAW3395 to 26,000 DPI with the same settings as MIDs 1 to 3. MID 8 is the ZPW
+/// MAX, by its owner's report (issue #71, 2026-12-26, on the 8K receiver, firmware 2.17): the web
+/// app has it as a PAW3950 to 30,000 DPI with the same settings as MIDs 4 to 6. The web app lists
+/// more models (7, 10, 12 to 16) without names; hrtz doesn't know them yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sensor {
     Paw3395,
@@ -33,7 +35,7 @@ pub enum Sensor {
 pub fn sensor(mid: u8) -> Option<Sensor> {
     match mid {
         1..=3 | 11 => Some(Sensor::Paw3395),
-        4..=6 => Some(Sensor::Paw3950),
+        4..=6 | 8 => Some(Sensor::Paw3950),
         9 => Some(Sensor::Paw3311),
         _ => None,
     }
@@ -62,7 +64,7 @@ pub fn dpi_method(mid: u8) -> Method {
 /// and put back on its 4K receiver and its cable, firmware 2.17.
 pub fn supported() -> Vec<Supported> {
     let mut all: Vec<Supported> =
-        [(4, true), (1, false), (2, true), (11, true), (5, false), (3, false), (6, false), (9, false)]
+        [(4, true), (1, false), (2, true), (11, true), (5, false), (3, false), (6, false), (8, false), (9, false)]
             .into_iter()
             .map(|(mid, tested)| Supported {
                 family: "compx",
@@ -191,6 +193,7 @@ pub fn model_name(mid: u8) -> &'static str {
         4 => "Z1 PRO MAX",
         5 => "Z2 MAX",
         6 => "Z2 mini MAX",
+        8 => "ZPW MAX",
         9 => "Z11",
         _ => "Zaopin mouse",
     }
@@ -248,6 +251,21 @@ mod tests {
         assert!(supported().iter().any(|m| m.key == "compx/7-11" && m.model == "Z2" && m.tested));
         // The Z2 that answers MID 2 is tested too.
         assert!(supported().iter().any(|m| m.key == "compx/7-2" && m.model == "Z2" && m.tested));
+    }
+
+    #[test]
+    fn mid_8_is_the_zpw_max() {
+        assert!(known(8));
+        assert_eq!(model_name(8), "ZPW MAX");
+        assert_eq!(sensor(8), Some(Sensor::Paw3950));
+        assert_eq!(dpi_method(8), Method::Step50);
+        let caps = capabilities(8, 5);
+        let dpi = caps.dpi.unwrap();
+        assert_eq!((dpi.min, dpi.max, dpi.step), (50, 30000, 50));
+        assert_eq!(caps.lod, Some(vec![Lod::LOW, Lod::MID, Lod::HIGH]));
+        assert!(caps.motion_sync && caps.angle_snapping && caps.ripple_control && caps.sensor_mode.is_some());
+        assert_eq!(caps.polling.unwrap().rates.last(), Some(&8000));
+        assert!(supported().iter().any(|m| m.key == "compx/7-8" && m.model == "ZPW MAX" && !m.tested));
     }
 
     #[test]
