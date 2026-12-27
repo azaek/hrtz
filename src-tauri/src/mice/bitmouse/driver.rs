@@ -26,6 +26,12 @@ use crate::mice::{Board, DeviceEvent, DeviceState, Driver, Follow, Reading};
 const STAGE_EVERY: Duration = Duration::from_secs(1);
 #[cfg(test)]
 const STAGE_EVERY: Duration = Duration::ZERO;
+/// How long past its sleep time a mouse left alone behind its receiver is asked whether it's still
+/// there: asleep by then, so asking doesn't keep it awake. Zero in the tests, where no time passes.
+#[cfg(not(test))]
+const SLEEP_SLACK: Duration = Duration::from_secs(10);
+#[cfg(test)]
+const SLEEP_SLACK: Duration = Duration::ZERO;
 /// How many requests a test report's trace keeps.
 const TRACE: usize = 64;
 /// Every rate ATK's app knows, lowest first: a connection carries those up to its own top.
@@ -101,6 +107,8 @@ pub(super) fn meet(mut link: Box<dyn Link>, receiver: bool, prefix: &str, board:
         woke: false,
         linked: true,
         port,
+        heard: Instant::now(),
+        sleep_s: None,
     })))
 }
 
@@ -167,6 +175,10 @@ struct Connected {
     linked: bool,
     /// Its receiver's USB port, where raw input tells it's used.
     port: Option<String>,
+    /// When the mouse last answered or told anything.
+    heard: Instant,
+    /// Its sleep time, as last read.
+    sleep_s: Option<u32>,
 }
 
 impl Connected {
@@ -176,6 +188,9 @@ impl Connected {
         let mut a = Asking::new(&mut *self.link, self.receiver);
         let r = f(&mut a);
         self.lost |= a.failed;
+        if a.answered {
+            self.heard = Instant::now();
+        }
         for entry in a.asked {
             if self.trace.len() == TRACE {
                 self.trace.pop_front();
@@ -188,6 +203,16 @@ impl Connected {
         r
     }
 
+    /// Not used on its receiver's port, and not heard from, for its sleep time and a little more:
+    /// it should be asleep. Its receiver says so only 10 to 20 minutes later (#61).
+    fn left_alone(&self) -> bool {
+        let (Some(port), Some(sleep)) = (self.port.as_deref(), self.sleep_s) else { return false };
+        let Some(since) = Instant::now().checked_sub(Duration::from_secs(sleep.into()) + SLEEP_SLACK) else {
+            return false;
+        };
+        self.heard <= since && !crate::mice::input::since(port, since)
+    }
+
     /// Take in what the mouse told by itself. Through its receiver it's asleep from when it says so
     /// until it tells anything else, as ATK's app has it.
     fn hear(&mut self, what: u8) {
@@ -197,6 +222,7 @@ impl Connected {
                 // A press of its DPI button only needs the stage read, unless it was asleep.
                 self.woke |= self.asleep.is_some() || what != p::TOLD_DPI;
                 self.asleep = None;
+                self.heard = Instant::now();
             }
             _ => {}
         }
@@ -299,6 +325,7 @@ impl Connected {
         let (c, t) = (self.config()?, self.table()?);
         let (mode, light) = (self.sensor_mode()?, self.light()?);
         let settings = self.settings(&c, &t, mode, light);
+        self.sleep_s = settings.sleep_s;
         board.set(|s| s.settings = Some(settings.clone()));
         Ok(settings)
     }
@@ -479,8 +506,9 @@ impl Driver for Connected {
 
     /// On its cable the mouse is always there. Through its receiver, the receiver is asked whether
     /// it's linked: the mouse itself isn't asked, so asking doesn't wake it. Linked, it can still be
-    /// asleep: it said so, or it didn't answer. It's awake once it tells anything or is used. Once
-    /// the receiver lets go of it, the link says, and the mouse is awake when linked again.
+    /// asleep: it said so, or it didn't answer. Left alone past its sleep time, it's asked once, as
+    /// it doesn't say it fell asleep (#61). It's awake once it tells anything or is used. Once the
+    /// receiver lets go of it, the link says, and the mouse is awake when linked again.
     fn online(&mut self) -> Result<bool> {
         if !self.receiver {
             return Ok(true);
@@ -495,6 +523,14 @@ impl Driver for Connected {
             self.asleep = None;
         } else if !self.linked || self.asleep.is_some_and(used) {
             (self.asleep, self.woke) = (None, true);
+        } else if self.asleep.is_none() && self.left_alone() {
+            let answer = self.asking(|a| a.ask("awake", p::VERSION, &[]));
+            if self.lost {
+                return Err(answer.err().unwrap_or_else(|| anyhow!("The receiver is gone.")));
+            }
+            if answer?.is_none() {
+                self.asleep = Some(Instant::now());
+            }
         }
         self.linked = linked;
         Ok(linked && self.asleep.is_none())

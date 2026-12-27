@@ -254,12 +254,14 @@ struct Asking<'a> {
     failed: bool,
     /// What the mouse told by itself (`p::TOLD`) while an answer was waited for.
     told: Vec<u8>,
+    /// The mouse itself answered something (not its receiver).
+    answered: bool,
 }
 
 impl<'a> Asking<'a> {
     fn new(link: &'a mut dyn Link, receiver: bool) -> Self {
         let target = if receiver { p::TARGET_MOUSE } else { p::TARGET_DEVICE };
-        Self { link, target, asked: Vec::new(), unanswered: 0, failed: false, told: Vec::new() }
+        Self { link, target, asked: Vec::new(), unanswered: 0, failed: false, told: Vec::new(), answered: false }
     }
 
     /// Input reports left from before: not answers to anything asked here.
@@ -341,6 +343,7 @@ impl<'a> Asking<'a> {
             Some(a) => {
                 entry["got"] = json!(hex(&a.frame));
                 self.unanswered = 0;
+                self.answered |= !cmd.receiver;
                 if a.turned_down {
                     entry["error"] = json!("turned down");
                     Reply::TurnedDown
