@@ -684,6 +684,61 @@ mod driver {
         assert!(r.state().online);
     }
 
+    /// An R1 S behind its receiver on `port` that sleeps as soon as it's left alone (no time
+    /// passes in the tests).
+    #[cfg(windows)]
+    fn sleeps_at_once(port: &str) -> Rig {
+        let mut sim = Sim { port: Some(port.into()), ..Sim::r1s(true) };
+        sim.config[9..11].copy_from_slice(&[0, 0]);
+        Rig::new(sim)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn left_alone_past_its_sleep_time_it_is_asleep_once_it_doesnt_answer() {
+        // It didn't say it fell asleep, and its receiver kept the link 10 to 15 minutes more (#61).
+        let port = "PCIROOT(0)#TEST(bitmouse-left-alone)";
+        let mut r = sleeps_at_once(port);
+        assert_eq!(r.settings().sleep_s, Some(0));
+        doze(&r);
+        r.w.housekeeping();
+        let s = r.state();
+        assert!(s.connected && !s.online);
+        // Not asked again while it sleeps, so asking doesn't wake it.
+        let (from, _) = r.mark();
+        r.w.housekeeping();
+        assert!(only_the_receiver_asked(&r, from));
+
+        r.mouse.lock().falls_asleep_after = None;
+        crate::mice::input::note(port);
+        r.w.housekeeping();
+        assert!(r.state().online, "awake once used");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn left_alone_past_its_sleep_time_but_answering_it_is_awake() {
+        let port = "PCIROOT(0)#TEST(bitmouse-left-alone-awake)";
+        let mut r = sleeps_at_once(port);
+        let (from, _) = r.mark();
+        r.w.housekeeping();
+        assert!(r.state().online);
+        assert!(!only_the_receiver_asked(&r, from), "the mouse was asked");
+    }
+
+    #[test]
+    fn without_raw_input_its_sleep_isnt_guessed() {
+        // No port to follow its use on: the mouse isn't asked, and it's taken as awake.
+        let mut sim = Sim::r1s(true);
+        sim.config[9..11].copy_from_slice(&[0, 0]);
+        let mut r = Rig::new(sim);
+        doze(&r);
+        let (from, _) = r.mark();
+        r.w.housekeeping();
+        assert!(r.state().online);
+        assert!(only_the_receiver_asked(&r, from));
+    }
+
     #[test]
     fn on_its_cable_it_is_never_taken_as_asleep() {
         let mut r = Rig::new(Sim::r1s(false));
