@@ -538,6 +538,7 @@
   "hrtz changes each setting, checks the mouse kept it, and puts it back.": "hrtz 会更改每项设置，检查鼠标是否保留，然后恢复。",
   "hrtz doesn't know this model yet. A 1-minute check saves what it needs to add it.": "hrtz 还不认识这个型号。一项 1 分钟的检测会保存添加它所需的信息。",
   "hrtz doesn't know this model yet. Check it and request support.": "hrtz 还不认识这个型号。请检测并申请支持。",
+  "hrtz doesn't read this model's DPI stage yet, so a press can't be seen": "hrtz 还不读取这个型号的 DPI 档位，所以无法检测到按下",
   "hrtz doesn't run this mouse yet, but can read it. The check reads which mouse it is and what its memory holds, the way its own app does, then measures its polling rate. It changes nothing. Close the mouse's own app first.": "hrtz 暂时还不能控制此鼠标，但可以读取它。检测会像官方驱动那样读取它是哪款鼠标以及存储中的内容，然后测量回报率。不会更改任何内容。请先关闭鼠标的官方驱动。",
   "hrtz doesn't set this model's DPI yet, as its sensor can keep it more than one way. Your answer tells us which.": "hrtz 暂不设置此型号的 DPI，因为它的传感器有多种存储方式。你的回答能告诉我们是哪一种。",
   "hrtz draws the HUD in its own window and never injects into games. It shows over windowed, borderless and most fullscreen games.": "hrtz 在自己的窗口中绘制 HUD，从不注入游戏。它可显示在窗口化、无边框和大多数全屏游戏之上。",
